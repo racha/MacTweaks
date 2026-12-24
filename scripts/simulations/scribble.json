@@ -1,0 +1,18 @@
+{
+	"steps": [
+		{"key": {"held": true}},
+		{"wait": {"seconds": 0.4}},
+		{"expect": {"hud": false, "frozen": true}},
+		{"slide": {"path": [[0.25, 0.3], [0.7, 0.65], [0.3, 0.6], [0.75, 0.25], [0.5, 0.7], [0.45, 0.2], [0.6, 0.5]], "seconds": 0.9}},
+		{"screenshot": {"name": "scribble-drawing"}},
+		{"lift": {}},
+		{"expect": {"actions": []}},
+		{"wait": {"seconds": 0.2}},
+		{"screenshot": {"name": "scribble-result"}},
+		{"expect": {"hud": true}},
+		{"wait": {"seconds": 0.9}},
+		{"key": {"held": false}},
+		{"wait": {"seconds": 0.3}},
+		{"expect": {"hud": false, "frozen": false, "actions": []}}
+	]
+}

@@ -1,0 +1,24 @@
+{
+	"steps": [
+		{"key": {"held": true}},
+		{"wait": {"seconds": 0.4}},
+		{"slide": {"path": [[0.1, 0.9], [0.9, 0.9]], "seconds": 0.8}},
+		{"screenshot": {"name": "browse-chosen"}},
+		{"expect": {"hud": true, "frozen": true, "actions": []}},
+		{"lift": {}},
+		{"expect": {"actions": ["nextTrack"]}},
+		{"wait": {"seconds": 0.7}},
+		{"slide": {"path": [[0.5, 0.9], [0.5, 0.5]], "seconds": 0.4}},
+		{"screenshot": {"name": "browse-cancelled"}},
+		{"lift": {}},
+		{"expect": {"frozen": true, "actions": []}},
+		{"wait": {"seconds": 0.7}},
+		{"slide": {"path": [[0.5, 0.9], [0.5, 0.5], [0.1, 0.5], [0.1, 0.9]], "seconds": 0.9}},
+		{"click": {"decision": "swallow"}},
+		{"lift": {}},
+		{"expect": {"actions": ["previousTrack"]}},
+		{"key": {"held": false}},
+		{"wait": {"seconds": 0.3}},
+		{"expect": {"hud": false, "frozen": false, "actions": []}}
+	]
+}

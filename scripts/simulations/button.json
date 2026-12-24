@@ -1,0 +1,24 @@
+{
+	"steps": [
+		{"key": {"held": true}},
+		{"wait": {"seconds": 0.4}},
+		{"expect": {"hud": false, "frozen": true}},
+		{"slide": {"path": [[0.5, 0.9]], "seconds": 0}},
+		{"wait": {"seconds": 0.2}},
+		{"screenshot": {"name": "button"}},
+		{"expect": {"hud": true, "frozen": true}},
+		{"lift": {}},
+		{"expect": {"actions": ["playPause"]}},
+		{"click": {"decision": "swallow"}},
+		{"expect": {"actions": []}},
+		{"wait": {"seconds": 0.7}},
+		{"slide": {"path": [[0.9, 0.9]], "seconds": 0}},
+		{"wait": {"seconds": 0.1}},
+		{"click": {"decision": "swallow"}},
+		{"lift": {}},
+		{"expect": {"actions": ["nextTrack"]}},
+		{"key": {"held": false}},
+		{"wait": {"seconds": 0.3}},
+		{"expect": {"hud": false, "frozen": false, "actions": []}}
+	]
+}

@@ -1,0 +1,17 @@
+{
+	"off": ["right"],
+	"steps": [
+		{"key": {"held": true}},
+		{"wait": {"seconds": 0.4}},
+		{"expect": {"hud": false, "frozen": true}},
+		{"slide": {"path": [[0.94, 0.3], [0.94, 0.6]], "seconds": 0.3}},
+		{"expect": {"hud": false, "frozen": false, "actions": []}},
+		{"click": {"decision": "passThrough"}},
+		{"screenshot": {"name": "part-off"}},
+		{"lift": {}},
+		{"expect": {"frozen": true}},
+		{"key": {"held": false}},
+		{"wait": {"seconds": 0.3}},
+		{"expect": {"hud": false, "frozen": false, "actions": []}}
+	]
+}

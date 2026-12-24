@@ -1,0 +1,19 @@
+{
+	"steps": [
+		{"key": {"held": true}},
+		{"wait": {"seconds": 0.4}},
+		{"expect": {"hud": false, "frozen": true}},
+		{"slide": {"path": [[0.94, 0.6], [0.94, 0.405]], "seconds": 0.5}},
+		{"wait": {"seconds": 0.3}},
+		{"screenshot": {"name": "volume"}},
+		{"expect": {"hud": true, "frozen": true, "slid": -0.25}},
+		{"wait": {"seconds": 0.5}},
+		{"lift": {}},
+		{"expect": {"actions": ["began volume", "ended volume"]}},
+		{"wait": {"seconds": 0.7}},
+		{"expect": {"hud": false}},
+		{"key": {"held": false}},
+		{"wait": {"seconds": 0.3}},
+		{"expect": {"hud": false, "frozen": false, "actions": []}}
+	]
+}
