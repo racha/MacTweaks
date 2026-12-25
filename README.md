@@ -6,12 +6,12 @@
 
 Turn the trackpad into a control pad, and put live widgets inside the Mac's own Dock.
 
-[![Release](https://img.shields.io/github/v/release/racha/MacTweaks?include_prereleases&label=beta&color=7a5cff)](https://github.com/racha/MacTweaks/releases)
+[![Release](https://img.shields.io/github/v/release/racha/MacTweaks?label=version&color=7a5cff)](https://github.com/racha/MacTweaks/releases)
 ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-3fb2ff)
 ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-only-ff5f8f)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-ffa24a)](LICENSE)
 
-**[Download the beta](https://github.com/racha/MacTweaks/releases)** · [Install](#install) · [Pad](#pad) · [Bar](#bar) · [Privacy](#privacy)
+**[Download](https://github.com/racha/MacTweaks/releases/latest)** · [Install](#install) · [Pad](#pad) · [Bar](#bar) · [Privacy](#privacy)
 
 <img src="docs/bar.gif" width="900" alt="The Dock with MacTweaks widgets. The pointer starts the song on the Now Playing widget, then its card opens above the Dock.">
 
@@ -84,8 +84,8 @@ Opening MacTweaks shows its settings. When macOS opens it at login, it stays in 
 
 You need a Mac with Apple silicon and macOS 14 or later.
 
-1. Download `MacTweaks.zip` from [Releases](https://github.com/racha/MacTweaks/releases), open it and move MacTweaks to your Applications folder.
-2. Open MacTweaks. macOS blocks it, because the beta isn't signed with an Apple Developer certificate or checked by Apple.
+1. Download `MacTweaks.zip` from the [latest release](https://github.com/racha/MacTweaks/releases/latest), open it and move MacTweaks to your Applications folder.
+2. Open MacTweaks. macOS blocks it, because it isn't signed with an Apple Developer certificate or checked by Apple.
 3. Open System Settings, Privacy & Security, scroll down to Security and choose **Open Anyway** next to MacTweaks. If you would rather not do that, [build it yourself](docs/DEVELOPMENT.md).
 4. In Settings, choose **Allow Accessibility…** at the top of the Pad page and drag the MacTweaks icon into the list that opens. It starts working within a second.
 
@@ -97,12 +97,12 @@ xattr -dr com.apple.quarantine /Applications/MacTweaks.app
 
 This removes the download mark, so macOS no longer checks this copy of MacTweaks before opening it. Everything else works without it.
 
-After installing a newer beta, macOS asks for Open Anyway and Accessibility again.
+After installing a newer version, macOS asks for Open Anyway and Accessibility again.
 
 > [!IMPORTANT]
 > Choose Quit MacTweaks in its menu before you delete it. That takes the spaces for widgets out of the Dock.
 
-## Beta
+## Known limits
 
 MacTweaks has been used on one MacBook Pro with Apple silicon and macOS 26, so expect problems on other Macs. It uses private parts of macOS to read the trackpad, make room in the Dock and see what plays in a browser, and a macOS update can break them. Please [report problems](https://github.com/racha/MacTweaks/issues) with your Mac model and macOS version.
 
