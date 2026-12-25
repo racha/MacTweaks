@@ -31,13 +31,19 @@ marked="$(xcrun vtool -show-build "$exe" | awk '$1 == "sdk" { print $2 }' | sort
 cp "$root/Resources/Info.plist" "$app/Contents/Info.plist"
 cp "$root/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 
+# Runs inside /usr/bin/perl, which is arm64e on Apple silicon.
+helper="$app/Contents/Frameworks/PlaybackHelper.dylib"
+mkdir -p "$app/Contents/Frameworks"
+xcrun clang -dynamiclib -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Werror -arch "$(uname -m)" -arch arm64e -mmacosx-version-min=14.0 \
+	-framework Foundation -install_name @rpath/PlaybackHelper.dylib -o "$helper" "$root/Sources/PlaybackHelper/PlaybackHelper.m"
+
 # Without -v, because a self-signed certificate is usable but never listed as valid.
 # Not grep -q: closing the pipe early would fail under pipefail.
-if security find-identity -p codesigning | grep -F "\"$identity\"" >/dev/null; then
-	codesign --force --sign "$identity" "$app"
-else
+if ! security find-identity -p codesigning | grep -F "\"$identity\"" >/dev/null; then
 	echo "No \"$identity\" identity, signing ad hoc. The Accessibility grant is lost on every rebuild."
-	codesign --force --sign - "$app"
+	identity="-"
 fi
+codesign --force --sign "$identity" "$helper"
+codesign --force --sign "$identity" "$app"
 
 echo "$app"

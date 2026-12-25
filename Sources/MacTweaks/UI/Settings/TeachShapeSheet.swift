@@ -49,6 +49,7 @@ struct TeachShapeSheet: View {
 			footer
 		}
 		.frame(width: 480, height: 570)
+		.sheetTheme()
 		.onAppear { model.teachCapture = add }
 		.onDisappear { model.teachCapture = nil }
 	}

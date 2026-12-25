@@ -116,4 +116,109 @@ final class NowPlayingTests: XCTestCase {
 		playing.update("music", song: nil)
 		XCTAssertNil(playing.player)
 	}
+
+	// MARK: Other apps
+
+	private let players = ["music", "spotify"]
+	private let now = Date(timeIntervalSince1970: 1000)
+
+	private func news(_ json: String) -> PlayerNews? { PlayerNews(line: Data(json.utf8), at: now) }
+
+	func testHelperLines() throws {
+		let line = #"{"app":"com.brave.Browser","playing":true,"title":" One ","artist":"Band","duration":200,"elapsed":50,"date":990,"rate":2,"cover":"ab","coverData":"/9g="}"#
+		let full = try XCTUnwrap(news(line)), song = try XCTUnwrap(full.song)
+		XCTAssertEqual(full.player, "com.brave.Browser")
+		XCTAssertEqual(full.cover, Data([0xFF, 0xD8]))
+		XCTAssertEqual(song, Song(title: "One", artist: "Band", isPlaying: true, duration: 200, position: .init(70, at: now, rate: 2), coverID: "ab"))
+		XCTAssertEqual(song.seconds(at: now + 10), 90)
+		XCTAssertEqual(song.seconds(at: now + 500), 200, "never past the end")
+		XCTAssertEqual(song.playing(false, at: now + 10).seconds(at: now + 100), 90)
+		XCTAssertEqual(song.moved(to: 5, at: now).seconds(at: now + 10), 25)
+
+		let paused = try XCTUnwrap(news(#"{"app":"a","playing":false,"title":"One","duration":200,"elapsed":50,"date":10,"rate":0}"#)?.song)
+		XCTAssertEqual(paused.artist, "")
+		XCTAssertEqual(paused.seconds(at: now + 10), 50)
+		XCTAssertEqual(paused.playing(true, at: now).seconds(at: now + 10), 60, "moves on right after a click on Play")
+		XCTAssertEqual(news(#"{"app":"a","playing":true,"title":"One","duration":200,"elapsed":50,"date":2000}"#)?.song?.seconds(at: now), 50, "a date in the future")
+	}
+
+	func testHelperTellsThatNothingPlays() throws {
+		let nothing = try XCTUnwrap(news("{}"))
+		XCTAssertNil(nothing.player)
+		XCTAssertNil(nothing.song)
+		for title in [#""""#, #""  \n""#, "null"] {
+			let news = try XCTUnwrap(news(#"{"app":"a","playing":true,"title":\#(title)}"#))
+			XCTAssertEqual(news.player, "a")
+			XCTAssertNil(news.song)
+		}
+	}
+
+	func testLiveStreamsHaveNoProgress() throws {
+		for length in ["", #""duration":0,"#, #""duration":-5,"#, #""duration":1e300,"#, #""duration":200,"live":true,"#] {
+			let song = try XCTUnwrap(news(#"{"app":"a","playing":true,\#(length)"elapsed":50,"title":"News"}"#)?.song, length)
+			XCTAssertNil(song.duration, length)
+			XCTAssertNil(song.position, length)
+			XCTAssertNil(song.progress(at: now), length)
+		}
+	}
+
+	func testHelperLinesAreNotTrusted() throws {
+		for line in [
+			"", "{", "[]", "null", #"{"app":"a","title":"On"#, #"{"app":"","title":"One"}"#, #"{"app":"a\n","title":"One"}"#, #"{"app":"../a","title":"One"}"#, #"{"app":1,"title":"One"}"#,
+			#"{"app":"a","title":["One"]}"#, #"{"app":"a","title":"One","duration":"200"}"#, #"{"app":"a","title":"One","duration":NaN}"#, #"{"app":"a","title":"One","elapsed":1e999}"#, #"{"app":"a","title":"One","coverData":"?"}"#,
+		] { XCTAssertNil(news(line), line) }
+		XCTAssertNil(PlayerNews(line: Data([0xFF, 0xFE, 0x00])))
+
+		let long = try XCTUnwrap(news(#"{"app":"a","title":"\#(String(repeating: "x", count: 100_000))"}"#)?.song)
+		XCTAssertEqual(long.title.count, 300)
+		for numbers in [#""elapsed":-1e300,"date":-1e300,"rate":1e300"#, #""elapsed":1e300,"date":1e300,"rate":-1e300"#, #""elapsed":50,"date":-1e300,"rate":0"#] {
+			let seconds = try XCTUnwrap(news(#"{"app":"a","playing":true,"title":"One","duration":200,\#(numbers)}"#)?.song?.seconds(at: now + 10))
+			XCTAssertTrue((0...200).contains(seconds), numbers)
+		}
+		let large = Data(count: CoverDownload.maxBytes + 1).base64EncodedString()
+		XCTAssertNil(try XCTUnwrap(news(#"{"app":"a","title":"One","cover":"ab","coverData":"\#(large)"}"#)).cover)
+	}
+
+	func testLinesFromAPipe() {
+		var reader = LineReader()
+		XCTAssertEqual(reader.lines(adding: Data("on".utf8)), [])
+		XCTAssertEqual(reader.lines(adding: Data("e\n\ntwo\nthr".utf8)), [Data("one".utf8), Data("two".utf8)])
+		XCTAssertEqual(reader.lines(adding: Data("ee\n".utf8)), [Data("three".utf8)])
+		XCTAssertEqual(reader.lines(adding: Data(count: LineReader.maxBytes)), [])
+		XCTAssertEqual(reader.lines(adding: Data(count: 1)), [])
+		XCTAssertEqual(reader.lines(adding: Data("rest\nnext\n".utf8)), [Data("next".utf8)], "a line that is too long is dropped whole")
+	}
+
+	func testBrowserAndPlayersTakeTurns() throws {
+		let video = try XCTUnwrap(news(#"{"app":"brave","playing":true,"title":"Video"}"#)), pausedVideo = try XCTUnwrap(news(#"{"app":"brave","title":"Video"}"#))
+		let spotifyNews = try XCTUnwrap(news(#"{"app":"spotify","playing":true,"title":"From the helper"}"#))
+		var playing = NowPlaying()
+		func follow(_ news: PlayerNews) { playing.follow(news, besides: players) }
+
+		playing.update("spotify", song: paused)
+		follow(video)
+		XCTAssertEqual(playing.player, "brave", "Spotify paused, video started")
+
+		follow(pausedVideo)
+		XCTAssertEqual(playing.song, pausedVideo.song, "paused, and macOS still names it")
+
+		playing.update("spotify", song: song)
+		XCTAssertEqual(playing.player, "spotify", "video paused, Spotify started")
+		follow(spotifyNews)
+		XCTAssertEqual(playing.song, song, "Spotify tells its songs itself")
+		XCTAssertNil(playing.song(of: "brave"))
+
+		follow(video)
+		follow(.nothing)
+		XCTAssertEqual(playing.player, "spotify", "tab closed or browser quit")
+		XCTAssertEqual(playing.song, song)
+
+		follow(video)
+		follow(try XCTUnwrap(news(#"{"app":"safari","playing":true,"title":"Other"}"#)))
+		XCTAssertEqual(playing.player, "safari")
+		XCTAssertNil(playing.song(of: "brave"), "macOS names one app at a time")
+
+		follow(try XCTUnwrap(news(#"{"app":"safari","playing":true,"title":""}"#)))
+		XCTAssertEqual(playing.player, "spotify", "no title, no song")
+	}
 }

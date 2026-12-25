@@ -3,63 +3,59 @@ import ServiceManagement
 import SwiftUI
 
 struct GeneralPane: View {
+	private static let columnWidth = 520.0
+
 	@Bindable var model: AppModel
 
 	var body: some View {
 		VStack(spacing: 0) {
-			AppHeader()
-
-			form
-		}
-		.navigationTitle("General")
-	}
-
-	private var form: some View {
-		Form {
 			if let saveError = model.saveError {
-				ProblemSection(title: "Your changes aren't saved", message: saveError) { Button("Try again") { model.saveNow() } }
+				Banner(title: "Your changes aren't saved", message: saveError) { Button("Try again") { model.saveNow() } }.padding(.top, SettingsView.topRowHeight)
 			}
 
-			StyleSection(style: $model.config.style)
+			VStack(spacing: 26) {
+				AppHeader()
 
-			Section { LoginItemToggle() }
+				StyleSetting(style: $model.config.style)
+
+				LoginItemToggle()
+			}
+			.frame(width: Self.columnWidth)
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
 		}
-		.formStyle(.grouped)
+		.background(alignment: .top) { WindowDragArea().frame(height: SettingsView.topRowHeight) }
 	}
 }
 
 private struct AppHeader: View {
+	@Environment(\.settingsColors) private var colors
+
 	var body: some View {
-		HStack(spacing: 14) {
-			Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 60, height: 60).accessibilityHidden(true)
+		VStack(spacing: 0) {
+			AppIcon(side: 88)
 
-			HStack(alignment: .firstTextBaseline, spacing: 6) {
-				Text("MacTweaks").font(.title2.weight(.semibold)).foregroundStyle(.primary)
-				if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-					Text(version).font(.callout).foregroundStyle(.secondary).accessibilityLabel("Version \(version)")
-				}
+			Text("MacTweaks").font(.system(size: 22, weight: .bold)).frame(height: 31).padding(.top, 12).accessibilityAddTraits(.isHeader)
+
+			if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+				Text("Version \(version)").text().foregroundStyle(colors.secondary).padding(.top, 2)
 			}
-
-			Spacer(minLength: 0)
 		}
-		.padding(.horizontal, 30)
-		.padding(.top, 8)
 	}
 }
 
-private struct StyleSection: View {
-	private static let styles = [AppStyle.transparent, .flat]
+private struct StyleSetting: View {
+	private static let styles = [AppStyle.flat, .transparent]
 
 	@Binding var style: AppStyle
 
 	var body: some View {
-		Section("Style") {
-			HStack(spacing: 12) { ForEach(Self.styles, id: \.self) { choice in StyleTile(style: choice, isChosen: style == choice) { style = choice } } }
-				.padding(.vertical, 2)
-				.contentShape(.focusEffect, .rect(cornerRadius: StyleTile.cornerRadius))
+		VStack(alignment: .leading, spacing: 10) {
+			Text("Style").text(14, .semibold).accessibilityAddTraits(.isHeader)
+
+			HStack(spacing: 14) { ForEach(Self.styles, id: \.self) { choice in StyleTile(style: choice, isChosen: style == choice) { style = choice } } }
 				.accessibilityElement(children: .contain)
-				// Arrow keys choose a style even when macOS doesn't let Tab reach buttons.
-				.focusable(interactions: .edit)
+				.accessibilityLabel("Style")
+				.keyboardFocus(radius: StyleTile.cornerRadius)
 				.onMoveCommand { direction in
 					if direction == .left { style = Self.styles[0] }
 					if direction == .right { style = Self.styles[1] }
@@ -69,53 +65,58 @@ private struct StyleSection: View {
 }
 
 private struct StyleTile: View {
-	static let cornerRadius = 10.0
+	static let cornerRadius = 19.0
 
 	let style: AppStyle
 	let isChosen: Bool
 	let choose: () -> Void
 
+	@Environment(\.settingsColors) private var colors
+	@Environment(\.colorScheme) private var scheme
+
 	var body: some View {
 		let shape = RoundedRectangle(cornerRadius: Self.cornerRadius)
 		Button(action: choose) {
-			VStack(spacing: 5) {
-				ZStack {
-					backdrop
+			VStack(spacing: 9) {
+				picture
+					.frame(maxWidth: .infinity)
+					.frame(height: 138)
+					.clipShape(shape)
+					.overlay { shape.strokeBorder(colors.outline) }
+					.overlay { if isChosen { RoundedRectangle(cornerRadius: Self.cornerRadius + 5).strokeBorder(colors.ring, lineWidth: 2).padding(-5) } }
 
-					pad.padding(6).frame(width: 88, height: 54).surface(.panel, in: .rect(cornerRadius: 9)).environment(\.appStyle, style)
-				}
-				.frame(maxWidth: .infinity)
-				.frame(height: 72)
-				.clipShape(shape)
-				.overlay { shape.strokeBorder(isChosen ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), lineWidth: isChosen ? 2.5 : 1) }
-
-				Text(style.title).font(.callout).fontWeight(isChosen ? .semibold : .regular)
+				Text(style.title).text(13, .semibold)
 			}
 			.contentShape(.rect)
 		}
-		.buttonStyle(.plain)
+		.buttonStyle(LiftStyle())
 		.accessibilityLabel(style.title)
 		.accessibilityAddTraits(isChosen ? .isSelected : [])
 	}
 
-	/// Solid shapes, so there is something to see through the blur.
-	private var backdrop: some View {
-		Color.teal.opacity(0.35)
-			.overlay { Circle().fill(.indigo.opacity(0.7)).frame(width: 58).offset(x: -36, y: 14) }
-			.overlay { Circle().fill(.orange.opacity(0.8)).frame(width: 40).offset(x: 38, y: -14) }
-	}
+	/// A window above a wallpaper, with solid shapes to see through it.
+	private var picture: some View {
+		let look = SettingsColors.of(.flat, scheme)
+		let glass = scheme == .dark ? Color(hex: 0x16171B73) : Color(hex: 0xFFFFFF80)
+		let part = RoundedRectangle(cornerRadius: 6).fill(look.track)
+		return Color(hex: 0x2F5D86FF)
+			.overlay(alignment: .topLeading) { Circle().fill(Color(hex: 0x7A56C2FF)).frame(width: 120, height: 120).offset(x: 14, y: -26) }
+			.overlay(alignment: .bottomTrailing) { Circle().fill(Color(hex: 0xD26A4CFF)).frame(width: 96, height: 96).offset(x: -16, y: 22) }
+			.overlay {
+				VStack(spacing: 5) {
+					part.frame(height: 20)
 
-	private var pad: some View {
-		let part = RoundedRectangle(cornerRadius: 3).fill(.primary.opacity(0.16))
-		return VStack(spacing: 2) {
-			HStack(spacing: 2) { ForEach(0..<3, id: \.self) { _ in part } }.frame(height: 9)
-
-			HStack(spacing: 2) {
-				part.frame(width: 9)
-				part
-				part.frame(width: 9)
+					HStack(spacing: 5) {
+						part.frame(width: 14)
+						part
+						part.frame(width: 14)
+					}
+				}
+				.padding(8)
+				.frame(width: 148, height: 94)
+				.background(style == .flat ? look.pad : glass, in: .rect(cornerRadius: 14))
+				.overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(look.line) }
 			}
-		}
 	}
 }
 
@@ -124,15 +125,8 @@ private struct LoginItemToggle: View {
 	@State private var error: String?
 
 	var body: some View {
-		Toggle(isOn: Binding(get: { status == .enabled || status == .requiresApproval }, set: set)) {
-			Text("Open at login")
-			if let error {
-				Text(error).foregroundStyle(.red)
-			} else if status == .requiresApproval {
-				Text("Allow MacTweaks in System Settings, under General, Login Items.")
-			}
-		}
-		.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in status = SMAppService.mainApp.status }
+		LoginItemRow(isOn: Binding(get: { status == .enabled || status == .requiresApproval }, set: set), needsApproval: status == .requiresApproval, error: error)
+			.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in status = SMAppService.mainApp.status }
 	}
 
 	private func set(_ isOn: Bool) {
@@ -146,25 +140,34 @@ private struct LoginItemToggle: View {
 	}
 }
 
-struct ProblemSection<Action: View>: View {
-	let title: String
-	let message: String
-	@ViewBuilder let action: Action
+struct LoginItemRow: View {
+	@Binding var isOn: Bool
+	let needsApproval: Bool
+	let error: String?
+
+	@Environment(\.settingsColors) private var colors
 
 	var body: some View {
-		Section {
-			HStack(spacing: 12) {
-				Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.orange).accessibilityHidden(true)
+		HStack(spacing: 12) {
+			VStack(alignment: .leading, spacing: 0) {
+				Text("Open at login").text(13, .semibold).accessibilityHidden(true)
 
-				VStack(alignment: .leading, spacing: 2) {
-					Text(title).font(.headline)
-					Text(message).font(.callout).foregroundStyle(.secondary)
+				if let error {
+					message(error, colors.warning)
+				} else if needsApproval {
+					message("Allow MacTweaks in System Settings, under General, Login Items.", colors.secondary)
 				}
-
-				Spacer()
-
-				action
 			}
+			.frame(maxWidth: .infinity, alignment: .leading)
+
+			Toggle("Open at login", isOn: $isOn).toggleStyle(SettingsSwitchStyle())
 		}
+		.padding(.vertical, 8)
+		.padding(.horizontal, 16)
+		.frame(minHeight: 54)
+		.background(colors.card, in: .rect(cornerRadius: 16))
+		.overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(colors.outline).allowsHitTesting(false) }
 	}
+
+	private func message(_ text: String, _ color: Color) -> some View { Text(text).text(12).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
 }

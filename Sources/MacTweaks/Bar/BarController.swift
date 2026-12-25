@@ -86,7 +86,7 @@ final class BarController {
 	func repair() { space.retry() }
 
 	func removeSpaces() {
-		model.config.bar.enabled = false
+		model.editBar { $0.setEnabled(false) }
 		space.remove {}
 	}
 
@@ -220,7 +220,7 @@ final class BarController {
 			card.open(widget, above: frame)
 			updateRunning()
 		})
-		menu.addItem(ActionItem("Remove from Bar") { [model] in model.config.bar.widgets.removeAll { $0 == kind } })
+		menu.addItem(ActionItem("Remove from Bar") { [model] in model.editBar { $0.remove(kind) } })
 		menu.addItem(.separator())
 		menu.addItem(ActionItem("Bar settings…", action: openSettings))
 		return menu

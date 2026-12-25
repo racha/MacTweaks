@@ -21,7 +21,8 @@ final class DockSpace: @unchecked Sendable {
 	private static let domain = "com.apple.dock" as CFString
 	private static let othersKey = "persistent-others"
 	private static let program = "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"
-	private static let editDelay = 1.5
+	/// Every edit is asked for by a click. This only takes two quick ones together.
+	private static let editDelay = 0.3
 	private static let checkInterval = 3.0
 	private static let restartLimit = 3
 	private static let restartWindow = 60.0

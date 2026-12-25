@@ -44,7 +44,7 @@ enum UIGallery {
 
 				for (name, view) in settingsWindows(style) {
 					try await photograph(settingsWindow(view), appearance: appearance, to: url(name))
-					guard name.hasSuffix("-8") || name.hasSuffix("-permission") else { continue }
+					guard ["-8", "-30", "-permission", "-trouble"].contains(where: name.hasSuffix) else { continue }
 
 					try await photograph(settingsWindow(view, size: SettingsView.minimumSize), appearance: appearance, to: url("\(name)-small"))
 				}
@@ -259,9 +259,6 @@ enum UIGallery {
 
 	private static func settingsWindows(_ style: AppStyle) -> [(String, SettingsView)] {
 		let model = makeModel()
-		let layouts = model.config.layouts
-		let (everything, eight, off) = (SettingsPage.layout(layouts[0].id), SettingsPage.layout(layouts[1].id), SettingsPage.layout(layouts[2].id))
-
 		let twoKeys = makeModel()
 		twoKeys.config.activationKey = ActivationKey(keys: [ModifierKey(kind: .control), ModifierKey(kind: .option, side: .left)])
 		let troubled = makeModel()
@@ -272,6 +269,8 @@ enum UIGallery {
 		disabled.config.indicatorMode = .none
 		let noShapes = makeModel()
 		noShapes.config.layouts[0].shapes = []
+		let many = makeModel()
+		many.config.layouts += (4...30).map { Layout(name: $0 == 4 ? "An app with a very long name that doesn't fit in one line of the list of layouts" : "App \($0)", bundleID: "com.example.app\($0)") }
 		let bar = makeModel()
 		bar.config.bar = BarConfig(enabled: true, widgets: [.nowPlaying, .timer, .battery, .activity, .sound, .note])
 		bar.barStatus.hasBackup = true
@@ -279,22 +278,29 @@ enum UIGallery {
 		barTrouble.config.bar.enabled = true
 		barTrouble.barStatus.found = DockLayout.find(in: DockLayout.reserve(3, in: []))
 		barTrouble.barStatus.problem = .tilesChanged
-		for model in [model, twoKeys, troubled, disabled, noShapes, bar, barTrouble] { model.config.style = style }
+		for model in [model, twoKeys, troubled, disabled, noShapes, many, bar, barTrouble] { model.config.style = style }
 
+		func pad(_ model: AppModel, _ part: PadPart, layout index: Int = 0, slot: ((Layout) -> ActionSlot)? = nil) -> SettingsView {
+			SettingsView(model: model, padSelection: PadSelection(layoutID: model.config.layouts[index].id, part: part, openSlot: slot?(model.config.layouts[index])))
+		}
 		return [
-			("settings-general", SettingsView(model: model)),
-			("settings-pad", SettingsView(model: model, page: .pad)),
-			("settings-pad-two-keys", SettingsView(model: twoKeys, page: .pad)),
-			("settings-pad-no-permission", SettingsView(model: troubled, page: .pad)),
-			("settings-pad-off", SettingsView(model: disabled, page: .pad)),
-			("settings-buttons", SettingsView(model: model, page: everything)),
-			("settings-buttons-8", SettingsView(model: model, page: eight)),
-			("settings-slider", SettingsView(model: model, page: everything, part: .right)),
-			("settings-slider-custom", SettingsView(model: model, page: eight, part: .left)),
-			("settings-shapes", SettingsView(model: model, page: eight, part: .draw)),
-			("settings-shapes-empty", SettingsView(model: noShapes, page: .layout(noShapes.config.layouts[0].id), part: .draw)),
-			("settings-parts-off", SettingsView(model: model, page: off, part: .bottom)),
-			("settings-buttons-off", SettingsView(model: model, page: off)),
+			("settings-general", SettingsView(model: model, page: .general)),
+			("settings-edge", SettingsView(model: model)),
+			("settings-edge-custom", pad(model, .edge(.left), layout: 1)),
+			("settings-edge-off", pad(model, .edge(.bottom), layout: 2)),
+			("settings-buttons", pad(model, .buttons)),
+			("settings-buttons-8", pad(model, .buttons, layout: 1)),
+			("settings-buttons-off", pad(model, .buttons, layout: 2)),
+			("settings-actions", pad(model, .buttons, layout: 1) { .button($0.buttons[0].id) }),
+			("settings-shapes", pad(model, .shapes, layout: 1)),
+			("settings-shapes-empty", pad(noShapes, .shapes)),
+			("settings-hold", pad(model, .hold)),
+			("settings-hold-two-keys", pad(twoKeys, .hold)),
+			("settings-vibration", pad(model, .vibration)),
+			("settings-screen", pad(model, .screen)),
+			("settings-pad-off", pad(disabled, .screen)),
+			("settings-pad-no-permission", pad(troubled, .hold)),
+			("settings-layouts-30", pad(many, .edge(.right), layout: 5)),
 			("settings-bar-first", SettingsView(model: model, page: .bar)),
 			("settings-bar-full", SettingsView(model: bar, page: .bar)),
 			("settings-bar-trouble", SettingsView(model: barTrouble, page: .bar)),
@@ -366,7 +372,7 @@ enum UIGallery {
 		try await checkWindowButtons()
 	}
 
-	/// The window, its buttons and the title bar must not move between pages or styles. The sidebar's own list switches pages, as a click does.
+	/// The window, its buttons and the title bar must not move between pages, styles and problems.
 	private static func checkWindowButtons() async throws {
 		let model = makeModel()
 		let window = SettingsWindowController.makeWindow(showing: SettingsView(model: model))
@@ -377,31 +383,23 @@ enum UIGallery {
 			let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap(window.standardWindowButton)
 			return buttons.map { $0.convert($0.bounds, to: nil) } + [window.contentLayoutRect, window.frame]
 		}
-		let general = places()
-		func expectNoMove(_ change: String) async throws {
-			for _ in 0..<20 {
-				try await Task.sleep(for: .milliseconds(20))
-				precondition(places() == general, "\(change) moved the window buttons: \(general) to \(places())")
-			}
-		}
+		let first = places()
 		for style in [AppStyle.transparent, .flat, .transparent, .flat] {
-			let title = window.title
 			model.config.style = style
-			try await expectNoMove(style.title)
-			precondition(window.title == title, "\(style.title) went from \(title) to \(window.title)")
-			guard let list = window.contentView.flatMap(sidebarList) else { preconditionFailure("No sidebar list") }
-
-			// Rows 1 and 6 are the section titles.
-			for (row, title) in [(2, "Pad"), (3, "Everything"), (7, "Bar"), (4, "Eight buttons"), (0, "General"), (5, "Notes")] {
-				list.selectRowIndexes([row], byExtendingSelection: false)
-				try await expectNoMove(title)
-				precondition(window.title == title, "Row \(row) opened \(window.title)")
+			for isGranted in [false, true] {
+				model.accessibilityGranted = isGranted
+				for page in SettingsPage.allCases {
+					model.requestedPage = page
+					for _ in 0..<10 {
+						try await Task.sleep(for: .milliseconds(20))
+						precondition(places() == first, "\(style.title) \(page) moved the window buttons: \(first) to \(places())")
+					}
+					precondition(window.title == "MacTweaks", "\(page) is called \(window.title)")
+				}
 			}
 		}
-		print("Window buttons: \(general)")
+		print("Window buttons: \(first)")
 	}
-
-	private static func sidebarList(in view: NSView) -> NSOutlineView? { view as? NSOutlineView ?? view.subviews.lazy.compactMap(sidebarList).first }
 
 	private static func checkPlacement() {
 		let area = CGRect(x: 0, y: 50, width: 1000, height: 700)
@@ -444,7 +442,7 @@ enum UIGallery {
 	private static func checkCatalog() {
 		let infos = ActionCatalog.actions.map(ActionCatalog.info)
 		precondition(Set(infos.map(\.title)).count == infos.count)
-		let symbols = infos.map(\.symbol) + ActionCatalog.sliderActions.map(ActionCatalog.symbol) + WidgetKind.allCases.map(\.symbol) + ["dock.rectangle"]
+		let symbols = infos.map(\.symbol) + ActionCatalog.sliderActions.map(ActionCatalog.symbol) + WidgetKind.allCases.map(\.symbol) + ["dock.rectangle", "hand.draw", "inset.filled.bottomthird.rectangle", "waveform"]
 		for symbol in symbols { precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "No symbol \(symbol)") }
 	}
 

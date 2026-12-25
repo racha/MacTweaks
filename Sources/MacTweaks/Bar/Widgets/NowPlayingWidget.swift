@@ -78,7 +78,7 @@ private enum PlayerButton: String {
 
 // MARK: Players
 
-/// Follows the songs of Music and Spotify.
+/// Follows the songs of Music and Spotify by their own news and scripts, and those of all other apps through the helper.
 @MainActor
 @Observable
 private final class Players {
@@ -102,6 +102,9 @@ private final class Players {
 
 	@ObservationIgnored private let keys = KeyPoster()
 	@ObservationIgnored private var isListening = false
+	@ObservationIgnored private var helper: PlaybackHelper?
+	/// The last picture from the helper.
+	@ObservationIgnored private var sentCover: (id: String, data: Data)?
 	/// Players with a script under way. The first one waits as long as the permission question is open.
 	@ObservationIgnored private var asking: Set<String> = []
 	/// Players with news since they were last asked.
@@ -132,6 +135,8 @@ private final class Players {
 
 		isRunning = true
 		listen()
+		// macOS doesn't promise its private news, so look again each time the Dock opens.
+		helper?.readAgain()
 		for player in Seek.players {
 			if !Self.isOpen(player) { forget(player) } else if needsAnswer(from: player) { ask(player) }
 		}
@@ -151,6 +156,7 @@ private final class Players {
 		// By default these wait until the app is active, which a menu bar app hardly ever is.
 		for name in Self.notifications.keys { center.addObserver(self, selector: #selector(playbackChanged), name: name, object: nil, suspensionBehavior: .deliverImmediately) }
 		NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appQuit), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+		helper = PlaybackHelper { [weak self] in self?.take($0) }
 	}
 
 	func icon(of player: String) -> NSImage? {
@@ -166,10 +172,16 @@ private final class Players {
 
 	func press(_ button: PlayerButton) {
 		// Keys reach every player, also those that can't tell their song.
-		guard let player = current.player, let song = current.song, !refused.contains(player), Self.isOpen(player) else { return keys.press(button.key) }
+		guard let player = current.player, let song = current.song, !refused.contains(player), Self.isOpen(player) || !Seek.players.contains(player) else { return keys.press(button.key) }
 
-		// Shows at once, and the player's notification puts it right.
+		// Shows at once, and the player's notification or the helper puts it right.
 		if button == .play { current.update(player, song: song.playing(!song.isPlaying, at: .now)) }
+		guard Seek.players.contains(player) else {
+			keys.press(button.key)
+			helper?.readAgain()
+			return
+		}
+
 		tell(player, to: button.command, asksAfter: button != .play)
 	}
 
@@ -177,6 +189,8 @@ private final class Players {
 		guard let player = current.player, let song = current.song else { return }
 
 		current.update(player, song: song.moved(to: seconds, at: .now))
+		guard Seek.players.contains(player) else { helper?.seek(to: seconds); return }
+
 		tell(player, to: "set player position to \(String(format: "%.1f", seconds))", asksAfter: true)
 	}
 
@@ -202,7 +216,12 @@ private final class Players {
 
 	@objc private func appQuit(_ notification: Notification) {
 		let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-		if let player = app?.bundleIdentifier, Seek.players.contains(player) { forget(player) }
+		if let player = app?.bundleIdentifier { forget(player) }
+	}
+
+	private func take(_ news: PlayerNews) {
+		if let id = news.song?.coverID, let data = news.cover { sentCover = (id, data) }
+		current.follow(news, besides: Seek.players)
 	}
 
 	private func forget(_ player: String) {
@@ -286,17 +305,21 @@ private final class Players {
 		guard isListening else { return }
 
 		let (player, song) = (current.player, current.song)
-		let key = song.flatMap { $0.artwork?.absoluteString ?? (player == Self.music ? "\($0.title)\n\($0.artist)" : nil) }
+		let key = song.flatMap { song in
+			let name = "\(song.title)\n\(song.artist)"
+			return song.artwork?.absoluteString ?? song.coverID.map { "\(player ?? "")\n\(name)\n\($0)" } ?? (player == Self.music ? name : nil)
+		}
 		guard key != coverKey else { return }
 
 		coverTask?.cancel()
 		(coverTask, coverKey) = (nil, key)
 		let known = covers.first { $0.key == key }?.cover
 		if known != nil || cover != nil { cover = known }
-		guard known == nil, let key, player == Self.spotify || !refused.contains(Self.music) else { return }
+		guard known == nil, let key, player != Self.music || !refused.contains(Self.music) else { return }
 
+		let sent = sentCover.flatMap { $0.id == song?.coverID ? $0.data : nil }
 		coverTask = Task {
-			let data = if let url = song?.artwork { await CoverLoader.shared.data(from: url) } else { await Self.musicArtwork() }
+			let data = if let url = song?.artwork { await CoverLoader.shared.data(from: url) } else if player == Self.music { await Self.musicArtwork() } else { sent }
 			let new = await Task.detached { data.flatMap(Cover.init) }.value
 			guard !Task.isCancelled else { return }
 
@@ -308,6 +331,82 @@ private final class Players {
 	private static func musicArtwork() async -> Data? {
 		let output = await run("tell application id \"\(music)\" to return raw data of artwork 1 of current track", for: music)
 		return await Task.detached { output.flatMap(PlayerAnswer.data) }.value
+	}
+}
+
+/// Runs the library that asks macOS what is playing. macOS answers only its own programs, and perl is one that can load a library.
+@MainActor
+private final class PlaybackHelper {
+	private static let library = Bundle.main.privateFrameworksURL?.appending(path: "PlaybackHelper.dylib")
+	/// The path is an argument, never part of the script. `-T` wants it checked, and a full path is all there is to check.
+	private static let script = """
+		my ($path) = $ARGV[0] =~ m{^(/.+)$}s or exit 1;
+		my $library = DynaLoader::dl_load_file($path, 0) or exit 1;
+		my $symbol = DynaLoader::dl_find_symbol($library, "run") or exit 1;
+		DynaLoader::dl_install_xsub("main::run", $symbol);
+		main::run();
+		"""
+	/// Seconds before each new try after it ended by itself.
+	private static let retryWaits = [2, 10, 60]
+
+	private let onNews: @MainActor (PlayerNews) -> Void
+	private var input: FileHandle?
+	private var retries = 0
+
+	/// Nil when the library is missing, as after `swift build`, or still marked as downloaded: macOS may refuse to load it into perl then, with a warning at each try.
+	init?(onNews: @escaping @MainActor (PlayerNews) -> Void) {
+		guard let library = Self.library, FileManager.default.fileExists(atPath: library.path), !Self.isQuarantined(library) else { return nil }
+
+		self.onNews = onNews
+		start(library)
+	}
+
+	private static func isQuarantined(_ file: URL) -> Bool { getxattr(file.path, "com.apple.quarantine", nil, 0, 0, 0) >= 0 }
+
+	/// The helper ends when its input closes.
+	deinit { try? input?.close() }
+
+	func seek(to seconds: Double) { send("seek \(seconds)") }
+
+	/// For when an app doesn't follow a key, because then there is no news.
+	func readAgain() { send("read") }
+
+	private func send(_ command: String) { try? input?.write(contentsOf: Data("\(command)\n".utf8)) }
+
+	private func start(_ library: URL) {
+		let (process, input, output) = (Process(), Pipe(), Pipe())
+		process.executableURL = URL(filePath: "/usr/bin/perl")
+		process.arguments = ["-T", "-MDynaLoader", "-e", Self.script, library.path]
+		process.environment = [:]
+		process.standardInput = input
+		process.standardOutput = output
+		process.standardError = FileHandle.nullDevice
+		process.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.ended(library) } }
+		// Writing to a helper that just died must not end MacTweaks.
+		_ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+
+		guard (try? process.run()) != nil else { return ended(library) }
+
+		self.input = input.fileHandleForWriting
+		DispatchQueue(label: "app.mactweaks.playback-helper").async { [weak self] in
+			var reader = LineReader()
+			while case let data = output.fileHandleForReading.availableData, !data.isEmpty {
+				for news in reader.lines(adding: data).compactMap({ PlayerNews(line: $0) }) { DispatchQueue.main.async { self?.onNews(news) } }
+			}
+		}
+	}
+
+	private func ended(_ library: URL) {
+		input = nil
+		onNews(.nothing)
+		guard retries < Self.retryWaits.count else { return }
+
+		let wait = Self.retryWaits[retries]
+		retries += 1
+		Task { [weak self] in
+			try? await Task.sleep(for: .seconds(wait))
+			self?.start(library)
+		}
 	}
 }
 

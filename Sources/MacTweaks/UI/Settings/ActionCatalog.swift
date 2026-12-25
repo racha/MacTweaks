@@ -141,6 +141,8 @@ enum ActionCatalog {
 		}
 	}
 
+	static let sliderGroups = ["Levels", "Movement", "Your own"]
+
 	static func group(_ action: SliderAction) -> String {
 		switch action {
 		case .volume, .brightness, .keyboardBrightness: "Levels"

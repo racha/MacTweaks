@@ -26,7 +26,7 @@ struct ActionPicker: View {
 		}
 		.onChange(of: action) { unfinished = nil }
 
-		details
+		ActionDetails(action: shown, save: finish)
 	}
 
 	private func option(_ option: PadAction) -> some View {
@@ -50,22 +50,29 @@ struct ActionPicker: View {
 		unfinished = nil
 		action = finished
 	}
+}
 
-	@ViewBuilder
-	private var details: some View {
-		switch shown {
+/// What an action needs besides its kind: an app, a file, a link, a Shortcut, keys or text.
+struct ActionDetails: View {
+	let action: PadAction
+	let save: (PadAction) -> Void
+
+	var body: some View {
+		switch action {
 		case .openApp(let bundleID):
 			chosenItem("App", bundleID.isEmpty ? nil : AppInfo.name(for: bundleID)) {
-				if let id = Dialogs.chooseApp().flatMap(Bundle.init(url:))?.bundleIdentifier { finish(.openApp(bundleID: id)) }
+				if let id = Dialogs.chooseApp().flatMap(Bundle.init(url:))?.bundleIdentifier { save(.openApp(bundleID: id)) }
 			}
-		case .openFile(let path): chosenItem("File", fileName(path)) { if let url = Dialogs.chooseFile() { finish(.openFile(path: url.path)) } }
-		case .openFolder(let path): chosenItem("Folder", fileName(path)) { if let url = Dialogs.chooseFolder() { finish(.openFolder(path: url.path)) } }
-		case .openLink(let url): LinkField(url: url) { finish(.openLink(url: $0)) }
+		case .openFile(let path): chosenItem("File", fileName(path)) { if let url = Dialogs.chooseFile() { save(.openFile(path: url.path)) } }
+		case .openFolder(let path): chosenItem("Folder", fileName(path)) { if let url = Dialogs.chooseFolder() { save(.openFolder(path: url.path)) } }
+		case .openLink(let url): LinkField(url: url) { save(.openLink(url: $0)) }
 		case .shortcut(let combo):
-			LabeledContent("Keys") { KeyRecorder(combo: combo == ActionCatalog.unsetCombo ? nil : combo) { finish(.shortcut($0)) }.fixedSize() }
+			LabeledContent("Keys") { KeyRecorder(combo: combo == ActionCatalog.unsetCombo ? nil : combo) { save(.shortcut($0)) }.fixedSize() }
 		case .typeText(let text):
-			TextField("Text", text: Binding(get: { text }, set: { finish(.typeText($0)) }), prompt: Text("Text to type"), axis: .vertical).lineLimit(1...4)
-		case .runShortcut(let name): ShortcutPicker(name: name) { finish(.runShortcut(name: $0)) }
+			LabeledContent("Text") {
+				TextField("Text", text: Binding(get: { text }, set: { save(.typeText($0)) }), prompt: Text("Text to type"), axis: .vertical).lineLimit(1...4).settingsField()
+			}
+		case .runShortcut(let name): ShortcutPicker(name: name) { save(.runShortcut(name: $0)) }
 		default: EmptyView()
 		}
 	}
@@ -89,10 +96,13 @@ private struct LinkField: View {
 	@FocusState private var isFocused: Bool
 
 	var body: some View {
-		TextField("Address", text: Binding(get: { url }, set: save), prompt: Text(verbatim: "https://example.com"))
-			.focused($isFocused)
-			.onSubmit(addScheme)
-			.onChange(of: isFocused) { if !isFocused { addScheme() } }
+		LabeledContent("Address") {
+			TextField("Address", text: Binding(get: { url }, set: save), prompt: Text(verbatim: "https://example.com"))
+				.focused($isFocused)
+				.onSubmit(addScheme)
+				.settingsField()
+		}
+		.onChange(of: isFocused) { if !isFocused { addScheme() } }
 	}
 
 	private func addScheme() { if !url.isEmpty, !url.contains(":") { save("https://\(url)") } }
@@ -108,9 +118,12 @@ private struct ShortcutPicker: View {
 	var body: some View {
 		Group {
 			if let names, !options(names).isEmpty {
-				Picker("Shortcut", selection: Binding(get: { name }, set: save)) {
-					if name.isEmpty { Text("Choose…").tag("") }
-					ForEach(options(names), id: \.self) { Text($0) }
+				LabeledContent("Shortcut") {
+					Picker("Shortcut", selection: Binding(get: { name }, set: save)) {
+						if name.isEmpty { Text("Choose…").tag("") }
+						ForEach(options(names), id: \.self) { Text($0) }
+					}
+					.labelsHidden()
 				}
 			} else {
 				LabeledContent("Shortcut") {

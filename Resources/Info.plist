@@ -19,26 +19,26 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>MacTweaks shows your next event in the Dock.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>MacTweaks shows the current song from Music and Spotify in the Dock, and moves its playback position when you slide on the trackpad.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>MacTweaks shows your next event in the Dock.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>app.mactweaks.pad-layout</string>
-			<key>UTTypeDescription</key>
-			<string>MacTweaks Pad layout</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.json</string>
 			</array>
+			<key>UTTypeDescription</key>
+			<string>MacTweaks Pad layout</string>
+			<key>UTTypeIdentifier</key>
+			<string>app.mactweaks.pad-layout</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>

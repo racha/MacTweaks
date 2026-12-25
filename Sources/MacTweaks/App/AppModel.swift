@@ -18,6 +18,8 @@ final class AppModel {
 	var teachCapture: (([CGPoint]) -> Void)?
 	var taughtLayoutID: Layout.ID?
 	var barStatus = DockSpaceStatus()
+	/// Widgets that wait for "Apply changes". Not saved.
+	private(set) var barDraft: [WidgetKind]?
 	/// The settings window goes there and sets it back to nil.
 	var requestedPage: SettingsPage?
 
@@ -26,6 +28,8 @@ final class AppModel {
 	private(set) var saveError: String?
 
 	var supportFolder: URL { store.folder }
+	/// The widgets that Settings shows.
+	var shownBar: BarConfig { BarEdit(applied: config.bar, draft: barDraft).shown }
 
 	@ObservationIgnored private let store: ConfigStore
 	@ObservationIgnored private var hasUnsavedChanges = false
@@ -76,6 +80,14 @@ final class AppModel {
 
 	/// The Everything layout can't be removed.
 	func removeLayout(id: Layout.ID) { config.layouts.removeAll { $0.id == id && $0.bundleID != nil } }
+
+	/// Writes the config at most once, because every change of it reaches the Dock.
+	func editBar(_ change: (inout BarEdit) -> Void) {
+		var edit = BarEdit(applied: config.bar, draft: barDraft)
+		change(&edit)
+		if barDraft != edit.draft { barDraft = edit.draft }
+		if config.bar != edit.applied { config.bar = edit.applied }
+	}
 
 	func saveNow() {
 		pendingSave?.cancel()

@@ -1,14 +1,17 @@
 import Foundation
 
-public struct Song: Equatable {
+public struct Song: Equatable, Sendable {
 	/// Where playback was, and when that was read.
-	public struct Position: Equatable {
+	public struct Position: Equatable, Sendable {
 		public let seconds: Double
 		public let date: Date
+		/// How fast it moves on while the song plays. A video can play at double speed.
+		public let rate: Double
 
-		public init(_ seconds: Double, at date: Date) {
+		public init(_ seconds: Double, at date: Date, rate: Double = 1) {
 			self.seconds = seconds
 			self.date = date
+			self.rate = rate
 		}
 	}
 
@@ -20,14 +23,17 @@ public struct Song: Equatable {
 	public private(set) var position: Position?
 	/// Only from Spotify. Music hands over the picture itself.
 	public private(set) var artwork: URL?
+	/// Only from other apps: names the picture that came with `PlayerNews`.
+	public private(set) var coverID: String?
 
-	public init(title: String, artist: String, isPlaying: Bool, duration: Double? = nil, position: Position? = nil, artwork: URL? = nil) {
+	public init(title: String, artist: String, isPlaying: Bool, duration: Double? = nil, position: Position? = nil, artwork: URL? = nil, coverID: String? = nil) {
 		self.title = title
 		self.artist = artist
 		self.isPlaying = isPlaying
 		self.duration = duration.flatMap { $0 > 0 ? $0 : nil }
 		self.position = position
 		self.artwork = artwork
+		self.coverID = coverID
 	}
 
 	/// What Music and Spotify send when playback changes. Nil when the player stopped. Both give the length in ms, and only Spotify says where it is.
@@ -43,7 +49,7 @@ public struct Song: Equatable {
 
 	/// Seconds from the start, worked out from the last read.
 	public func seconds(at date: Date) -> Double? {
-		position.map { min(max(0, $0.seconds + (isPlaying ? date.timeIntervalSince($0.date) : 0)), duration ?? .infinity) }
+		position.map { min(max(0, $0.seconds + (isPlaying ? date.timeIntervalSince($0.date) * $0.rate : 0)), duration ?? .infinity) }
 	}
 
 	/// From 0 to 1.
@@ -54,14 +60,14 @@ public struct Song: Equatable {
 	/// Ahead of the player's own answer.
 	public func playing(_ isPlaying: Bool, at date: Date) -> Song {
 		var song = self
-		song.position = seconds(at: date).map { Position($0, at: date) }
+		song.position = seconds(at: date).map { Position($0, at: date, rate: position?.rate ?? 1) }
 		song.isPlaying = isPlaying
 		return song
 	}
 
 	public func moved(to seconds: Double, at date: Date) -> Song {
 		var song = self
-		song.position = Position(seconds, at: date)
+		song.position = Position(seconds, at: date, rate: position?.rate ?? 1)
 		return song
 	}
 
@@ -124,6 +130,80 @@ public enum PlayerAnswer: Equatable {
 	private static func hexValue(_ digit: UInt8) -> UInt8? { Character(UnicodeScalar(digit)).hexDigitValue.map(UInt8.init) }
 }
 
+/// What macOS says is playing in any app, as the helper tells it. A line can hold whatever a website put into its title, so nothing in it is trusted.
+public struct PlayerNews: Sendable {
+	/// Nil when nothing plays.
+	public let player: String?
+	public let song: Song?
+	/// Only when the picture is another one than in the last news.
+	public let cover: Data?
+
+	public static let nothing = PlayerNews(player: nil, song: nil, cover: nil)
+
+	private static let maxText = 300
+	private static let maxRate = 16.0
+	/// Longer is a live stream.
+	private static let maxDuration = 7 * 24 * 3600.0
+
+	private struct Line: Decodable {
+		let app, title, artist, cover: String?
+		let playing, live: Bool?
+		let duration, elapsed, date, rate: Double?
+		let coverData: Data?
+	}
+
+	private init(player: String?, song: Song?, cover: Data?) {
+		self.player = player
+		self.song = song
+		self.cover = cover
+	}
+
+	/// Nil for a broken line.
+	public init?(line: Data, at now: Date = .now) {
+		guard let line = try? JSONDecoder().decode(Line.self, from: line) else { return nil }
+		guard let app = line.app else { self = .nothing; return }
+		guard !app.isEmpty, app.count <= Self.maxText, app.range(of: "[^A-Za-z0-9._-]", options: .regularExpression) == nil else { return nil }
+
+		func text(_ value: String?) -> String { String((value ?? "").prefix(Self.maxText)).trimmingCharacters(in: .whitespacesAndNewlines) }
+		let (title, isPlaying) = (text(line.title), line.playing == true)
+		guard !title.isEmpty else { self.init(player: app, song: nil, cover: nil); return }
+
+		let duration = line.live == true ? nil : line.duration.flatMap { $0 > 0 && $0 <= Self.maxDuration ? $0 : nil }
+		// A paused song has rate 0, which would hold it still after a click on Play.
+		let rate = isPlaying ? min(max(line.rate ?? 1, 0), Self.maxRate) : 1
+		let date = line.date.map { min(Date(timeIntervalSince1970: $0), now) } ?? now
+		let position = duration == nil ? nil : line.elapsed.map { Song.Position($0, at: date, rate: rate) }
+		let cover = line.coverData.flatMap { $0.count <= CoverDownload.maxBytes ? $0 : nil }
+		let song = Song(title: title, artist: text(line.artist), isPlaying: isPlaying, duration: duration, position: position, coverID: line.cover.map { String($0.prefix(Self.maxText)) })
+		// Counted from now on, so a date far in the past does no harm.
+		self.init(player: app, song: song.playing(isPlaying, at: now), cover: cover)
+	}
+}
+
+/// Cuts what a pipe delivers into lines, and drops those that are too long.
+public struct LineReader {
+	/// Room for the largest cover in base64, and the text.
+	public static let maxBytes = CoverDownload.maxBytes / 3 * 4 + 64 * 1024
+
+	private var rest = Data()
+	private var isTooLong = false
+
+	public init() {}
+
+	public mutating func lines(adding data: Data) -> [Data] {
+		var lines: [Data] = []
+		for (index, part) in data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).enumerated() {
+			if index > 0 {
+				if !isTooLong, !rest.isEmpty { lines.append(rest) }
+				(rest, isTooLong) = (Data(), false)
+			}
+			if rest.count + part.count > Self.maxBytes { (rest, isTooLong) = (Data(), true) }
+			if !isTooLong { rest.append(part) }
+		}
+		return lines
+	}
+}
+
 /// The songs of all players. The player that started playing last wins, also after it pauses.
 public struct NowPlaying: Equatable {
 	private var songs: [String: Song] = [:]
@@ -148,6 +228,12 @@ public struct NowPlaying: Equatable {
 		} else if !order.contains(player) {
 			order.insert(player, at: 0)
 		}
+	}
+
+	/// macOS names one app at a time, so the song of any other goes away, except for `players`, which tell their songs themselves.
+	public mutating func follow(_ news: PlayerNews, besides players: [String]) {
+		for player in songs.keys where player != news.player && !players.contains(player) { update(player, song: nil) }
+		if let player = news.player, !players.contains(player) { update(player, song: news.song) }
 	}
 }
 

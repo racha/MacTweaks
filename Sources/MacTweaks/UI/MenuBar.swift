@@ -69,7 +69,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 		barToggle.state = model.config.bar.enabled ? .on : .off
 
 		let problem = problem(in: model)
-		let state = menu.addItem(withTitle: problem ?? stateLine(for: model), action: problem == nil ? nil : #selector(showSettings), keyEquivalent: "")
+		let state = menu.addItem(withTitle: problem ?? stateLine(for: model), action: problem == nil ? nil : #selector(showProblem), keyEquivalent: "")
 		state.target = target
 		state.isEnabled = problem != nil
 		if problem != nil { state.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Problem") }
@@ -105,8 +105,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 	@objc private func toggleBar() {
 		if !model.config.bar.enabled, !model.barStatus.hasBackup { return openSettings(.bar) }
 
-		model.config.bar.enabled.toggle()
+		model.editBar { $0.setEnabled(!$0.applied.enabled) }
 	}
 
-	@objc private func showSettings() { openSettings(Self.padProblem(in: model) == nil && Self.barProblem(in: model) != nil ? .bar : nil) }
+	@objc private func showSettings() { openSettings(nil) }
+
+	/// The page of the problem the menu names.
+	@objc private func showProblem() { openSettings(Self.padProblem(in: model) != nil ? .pad : Self.barProblem(in: model) != nil ? .bar : .general) }
 }

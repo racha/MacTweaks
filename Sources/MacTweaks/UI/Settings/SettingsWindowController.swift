@@ -32,9 +32,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 		window = nil
 	}
 
+	/// The top row of a page is part of the content, so in full screen the empty toolbar would only cover it.
+	func window(_ window: NSWindow, willUseFullScreenPresentationOptions options: NSApplication.PresentationOptions = []) -> NSApplication.PresentationOptions {
+		options.union(.autoHideToolbar)
+	}
+
 	private func makeWindow() -> NSWindow {
-		let page = model.accessibilityGranted ? SettingsPage.general : .pad
-		let view = SettingsView(model: model, page: page).environment(\.loadShortcuts, loadShortcuts).environment(\.allowAccessibility, allowAccessibility)
+		let view = SettingsView(model: model).environment(\.loadShortcuts, loadShortcuts).environment(\.allowAccessibility, allowAccessibility)
 			.environment(\.barActions, barActions)
 		let window = Self.makeWindow(showing: view)
 		window.delegate = self
@@ -43,11 +47,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
 	static func makeWindow(showing view: some View) -> NSWindow {
 		let window = NSWindow()
-		window.contentViewController = NSHostingController(rootView: view)
+		window.title = "MacTweaks"
 		window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-		window.toolbarStyle = .unified
-		// Otherwise pages without a scroll view at the top get a line under the title bar. `titlebarSeparatorStyle` doesn't remove it.
+		window.titleVisibility = .hidden
 		window.titlebarAppearsTransparent = true
+		// Without items it covers nothing, but makes the title bar as high as the top row and puts the window buttons in its middle.
+		window.toolbar = NSToolbar()
+		window.toolbarStyle = .unified
+		window.contentView = SettingsHostingView(rootView: view)
 		window.setContentSize(SettingsView.defaultSize)
 		window.isReleasedWhenClosed = false
 		window.center()
@@ -78,6 +85,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 		for submenu in [app, edit, window] { main.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "").submenu = submenu }
 		return main
 	}
+}
+
+/// Fills the whole window, also below the title bar.
+private final class SettingsHostingView<Content: View>: NSHostingView<Content> {
+	required init(rootView: Content) {
+		super.init(rootView: rootView)
+		safeAreaRegions = []
+		// Only the smallest size comes from the content; the person chooses the rest.
+		sizingOptions = .minSize
+	}
+
+	@available(*, unavailable)
+	required init?(coder: NSCoder) { fatalError("Not used from a nib") }
+
+	// AppKit would take the clicks on the controls in the title bar for the start of a window drag.
+	override var mouseDownCanMoveWindow: Bool { false }
 }
 
 private struct LoadShortcutsKey: EnvironmentKey { static let defaultValue: () async -> [String] = { [] } }

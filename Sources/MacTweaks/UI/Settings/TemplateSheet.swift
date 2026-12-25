@@ -41,6 +41,7 @@ struct TemplateSheet: View {
 			.padding(16)
 		}
 		.frame(width: 680, height: 500)
+		.sheetTheme()
 	}
 
 	private var selected: PadTemplate? { templates.first { $0.id == selection } }

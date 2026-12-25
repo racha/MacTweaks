@@ -27,16 +27,14 @@ struct StrokeTrail: SwiftUI.Shape {
 	}
 }
 
-/// The pad as the engine sees it. Used by the settings window and the whole-pad HUD.
+/// The pad as the engine sees it. Used by the templates and the whole-pad HUD.
 struct PadDiagram: View {
 	static let cornerRadius = 10.0
 	private static let gap = 3.0
 	private static let titleMinWidth = 64.0
 
 	let layout: Layout
-	var selection: PadZone?
 	var state = PadState()
-	var onSelect: ((PadZone) -> Void)?
 
 	@Environment(\.colorSchemeContrast) private var contrast
 
@@ -120,19 +118,10 @@ struct PadDiagram: View {
 			.frame(width: max(frame.width, 0), height: max(frame.height, 0))
 			.background { background(zone, isOn: isOn, height: frame.height) }
 			.foregroundStyle(isPressed(zone) ? AnyShapeStyle(Color(nsColor: .alternateSelectedControlTextColor)) : isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-			.contentShape(.rect)
 
-		return Group {
-			if let onSelect {
-				Button { onSelect(zone) } label: { face }
-					.buttonStyle(.plain)
-					.accessibilityAddTraits(selection == zone ? .isSelected : [])
-			} else {
-				face
-			}
-		}
-		.accessibilityLabel(name)
-		.offset(x: area.minX * size.width + Self.gap, y: (1 - area.maxY) * size.height + Self.gap)
+		return face
+			.accessibilityLabel(name)
+			.offset(x: area.minX * size.width + Self.gap, y: (1 - area.maxY) * size.height + Self.gap)
 	}
 
 	private func isPressed(_ zone: PadZone) -> Bool { state.pressedButton.map { zone == .button($0) } ?? false }
@@ -141,11 +130,10 @@ struct PadDiagram: View {
 		let outline = RoundedRectangle(cornerRadius: Self.cornerRadius)
 		let isTouched = state.zone == zone
 		return ZStack {
-			outline.fill(selection == zone ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(isOn ? 0.7 : 0.3)))
+			outline.fill(.quaternary.opacity(isOn ? 0.7 : 0.3))
 			if isTouched, zone != .draw { outline.fill(Color.accentColor.opacity(isPressed(zone) ? 1 : 0.25)) }
 			if isTouched, case .slider(let edge) = zone, let level = state.sliderLevel { levelFill(level, edge: edge) }
 			if contrast == .increased { outline.strokeBorder(.secondary) }
-			if selection == zone { outline.strokeBorder(Color.accentColor, lineWidth: 2) }
 		}
 		.clipShape(outline)
 	}

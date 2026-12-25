@@ -9,6 +9,54 @@ final class BarTests: XCTestCase {
 
 	private func assertSame(_ a: [DockLayout.Tile], _ b: [DockLayout.Tile], line: UInt = #line) { XCTAssertEqual(a as NSArray, b as NSArray, line: line) }
 
+	// MARK: Changes that wait
+
+	func testChangesWaitUntilApplied() {
+		let applied = BarConfig(enabled: true, widgets: [.timer, .note])
+		var edit = BarEdit(applied: applied)
+		edit.change(to: [.note, .timer, .sound])
+		XCTAssertEqual(edit.applied, applied)
+		XCTAssertEqual(edit.shown.widgets, [.note, .timer, .sound])
+		XCTAssertEqual(edit.shown.usedTiles, 5)
+
+		edit.change(to: [.timer, .note])
+		XCTAssertNil(edit.draft)
+
+		edit.change(to: [])
+		XCTAssertEqual(edit.draft, [])
+		edit.discard()
+		XCTAssertEqual(edit, BarEdit(applied: applied))
+
+		edit.change(to: [.sound])
+		edit.apply()
+		XCTAssertEqual(edit, BarEdit(applied: BarConfig(enabled: true, widgets: [.sound])))
+	}
+
+	func testChangesDontWaitWhileBarIsOff() {
+		var edit = BarEdit(applied: BarConfig(widgets: [.timer]))
+		edit.change(to: [.timer, .note])
+		XCTAssertEqual(edit, BarEdit(applied: BarConfig(widgets: [.timer, .note])))
+	}
+
+	func testTheSwitchTakesWaitingChangesAlong() {
+		for isEnabled in [false, true] {
+			var edit = BarEdit(applied: BarConfig(enabled: true, widgets: [.timer]), draft: [.note])
+			edit.setEnabled(isEnabled)
+			XCTAssertEqual(edit, BarEdit(applied: BarConfig(enabled: isEnabled, widgets: [.note])))
+		}
+	}
+
+	func testRemovingInTheDockAlsoLeavesTheDraft() {
+		let applied = BarConfig(enabled: true, widgets: [.timer, .note])
+		var edit = BarEdit(applied: applied, draft: [.note, .sound, .timer])
+		edit.remove(.timer)
+		XCTAssertEqual(edit, BarEdit(applied: BarConfig(enabled: true, widgets: [.note]), draft: [.note, .sound]))
+
+		edit = BarEdit(applied: applied, draft: [.note])
+		edit.remove(.timer)
+		XCTAssertNil(edit.draft)
+	}
+
 	// MARK: Config
 
 	func testMissingOrInvalidBarKeepsEverythingElse() throws {
