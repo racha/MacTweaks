@@ -51,6 +51,12 @@ struct SettingsView: View {
 			page = requested
 			model.requestedPage = nil
 		}
+		.onChange(of: model.requestedLayout, initial: true) {
+			guard let requested = model.requestedLayout else { return }
+
+			padSelection.layoutID = requested
+			model.requestedLayout = nil
+		}
 	}
 
 	@ViewBuilder

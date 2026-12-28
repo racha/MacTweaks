@@ -35,7 +35,7 @@ final class AppCoordinator {
 		self.settings = settings
 		let bar = BarController(model: model) { settings.show(.bar) }
 		self.bar = bar
-		settings.barActions = BarActions(repair: bar.repair, removeSpaces: bar.removeSpaces, showBackup: bar.showBackup)
+		settings.barActions = BarActions(repair: bar.repair, removeSpaces: bar.removeSpaces, removeBlankSpaces: bar.removeBlankSpaces, showBackup: bar.showBackup)
 
 		engine.onStateChange = { [weak self] in self?.show($0) }
 		frontApp.onChange = { [weak self] _ in self?.updateLayout() }
@@ -77,10 +77,7 @@ final class AppCoordinator {
 		model.saveNow()
 	}
 
-	func flagsChanged(to rawFlags: UInt64) {
-		let config = model.config
-		engine.keyChanged(held: config.enabled && config.activationKey.matches(rawFlags: rawFlags))
-	}
+	func flagsChanged(to rawFlags: UInt64) { engine.keyChanged(held: model.config.holdsPad(rawFlags: rawFlags, hasTrackpad: model.trackpadFound)) }
 
 	// MARK: Input
 
@@ -113,14 +110,15 @@ final class AppCoordinator {
 
 	private func followModel() {
 		withObservationTracking {
-			_ = (model.config, model.teachCapture, model.taughtLayoutID)
+			_ = (model.config, model.teachCapture, model.taughtLayoutID, model.trackpadFound)
 		} onChange: { [weak self] in
 			// Called before the change lands, so read it on the next turn.
 			Task { @MainActor in self?.followModel() }
 		}
 
 		let config = model.config
-		if !config.enabled || config.activationKey != tap.activationKey { engine.keyChanged(held: false) }
+		// A trackpad that comes back is used from the next press of the key.
+		if !config.enabled || !model.trackpadFound || config.activationKey != tap.activationKey { engine.keyChanged(held: false) }
 		if config.activationKey != tap.activationKey { tap.activationKey = config.activationKey }
 		engine.hapticsEnabled = config.haptics
 		engine.hapticSpacing = config.hapticSpacing

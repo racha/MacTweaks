@@ -5,7 +5,8 @@ import Observation
 /// Connects the settings, the space in the Dock, the widgets on it and their card.
 @MainActor
 final class BarController {
-	private static let quitTimeout = 5.0
+	/// An edit under way and the one that takes the tiles out can each wait for the Dock twice. Past this, the tiles stay for the next launch.
+	private static let quitTimeout = 15.0
 
 	private let model: AppModel
 	private let openSettings: () -> Void
@@ -17,6 +18,9 @@ final class BarController {
 	private var widgets: [WidgetKind: BarWidget] = [:]
 	private var shown: [WidgetKind] = []
 	private var running: Set<WidgetKind> = []
+	/// Without what the follower sees.
+	private var spaceStatus = DockSpaceStatus()
+	private var areTilesMissing = false
 	private var dockPhase = DockReveal.Phase.hidden
 	/// Also while it slides.
 	private var isDockShown = false
@@ -35,8 +39,16 @@ final class BarController {
 		space = DockSpace(folder: model.supportFolder)
 		card = CardPanel(tilePanel: tiles.panel)
 
-		space.onStatus = { [weak self] status in MainActor.assumeIsolated { self?.statusChanged(to: status) } }
+		space.onStatus = { [weak self] status in MainActor.assumeIsolated {
+			self?.spaceStatus = status
+			if status.isEditing { self?.follower.editStarted() }
+			self?.statusChanged()
+		} }
 		follower.onChange = { [weak self] phase, geometry in MainActor.assumeIsolated { self?.dockChanged(phase, geometry) } }
+		follower.onMissing = { [weak self] areMissing in MainActor.assumeIsolated {
+			self?.areTilesMissing = areMissing
+			self?.statusChanged()
+		} }
 		card.widgetArea = { [weak self] in self?.tiles.area(of: $0) }
 		card.onClose = { [weak self] in self?.updateRunning() }
 		tiles.onPress = { [weak self] in self?.pressed($0) }
@@ -83,11 +95,16 @@ final class BarController {
 	}
 
 	/// Also "Try again": puts the wanted tiles back in one place.
-	func repair() { space.retry() }
+	func repair() { space.retry(evenIfRight: model.barStatus.problem == .notShown) }
 
 	func removeSpaces() {
 		model.editBar { $0.setEnabled(false) }
 		space.remove {}
+	}
+
+	func removeBlankSpaces() {
+		model.editBar { $0.setEnabled(false) }
+		space.removeBlankSpaces()
 	}
 
 	func showBackup() { NSWorkspace.shared.activateFileViewerSelecting([space.backupURL]) }
@@ -142,7 +159,8 @@ final class BarController {
 
 	// MARK: Dock
 
-	private func statusChanged(to status: DockSpaceStatus) {
+	private func statusChanged() {
+		let status = spaceStatus.seen(areMissing: areTilesMissing && !model.needsMoving)
 		if model.barStatus != status { model.barStatus = status }
 		if !isQuitting { followDock() }
 	}

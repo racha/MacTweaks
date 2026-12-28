@@ -120,6 +120,30 @@ public enum DockItems {
 	}
 }
 
+/// Decides when to say that the Dock doesn't show our tiles. Stays with that until they are found, so a Dock that hides doesn't take the message along. Start a new one after a restart, an edit, or for other tiles.
+public struct MissingTiles {
+	/// A new Dock, or one whose items just changed, can be behind for a moment.
+	private static let patience = 5.0
+
+	public private(set) var areMissing = false
+	private var since: Double?
+
+	public init() {}
+
+	/// Once for each look at a Dock on screen. A look that couldn't read any items says nothing about ours.
+	public mutating func update(itemCount: Int, areFound: Bool, time: Double) {
+		if areFound { return self = MissingTiles() }
+		guard itemCount > 0 else { return interrupt() }
+
+		let start = since ?? time
+		since = start
+		if time - start >= Self.patience { areMissing = true }
+	}
+
+	/// The Dock hid, so the wait starts again.
+	public mutating func interrupt() { since = nil }
+}
+
 /// Works out how wide a tile is at rest, also when the Dock opens with the pointer already on our tiles.
 public struct DockRestSize {
 	/// When any of this changes, the Dock may show its tiles in another size.

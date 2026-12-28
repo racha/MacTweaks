@@ -157,6 +157,185 @@ final class BarTests: XCTestCase {
 		XCTAssertFalse(isIntact([2, 0, 1, 3]))
 	}
 
+	private func spacer(_ type: String = "spacer-tile") -> DockLayout.Tile { ["GUID": Int.random(in: 1...1_000_000), "tile-type": type, "tile-data": DockLayout.Tile()] }
+
+	/// What the Dock on some Macs makes of our tiles when it saves its list.
+	private func stripped(_ count: Int) -> [DockLayout.Tile] { DockLayout.reserve(count, in: []).compactMap { $0["tile-type"] as? String }.map { spacer($0) } }
+
+	func testTilesWithoutMarksAreFoundAgain() {
+		let list = DockLayout.marked(stripped(4) + [folder], tiles: 5, ownSpacers: 0)
+		XCTAssertEqual(DockLayout.find(in: list).indexes, Array(0...4))
+		XCTAssertTrue(DockLayout.find(in: list).isIntact)
+		assertSame(DockLayout.reserve(0, in: list), [folder])
+		assertSame(DockLayout.reserve(6, in: list), DockLayout.reserve(6, in: [folder]))
+	}
+
+	func testOwnSpacersStayOwnWhenMarksAreLost() {
+		let before = spacer(), after = spacer(), last = spacer()
+		let list = DockLayout.marked([before] + stripped(4) + [after, folder, last], tiles: 5, ownSpacers: 3)
+		XCTAssertEqual(DockLayout.find(in: list).indexes, Array(1...5))
+		XCTAssertTrue(DockLayout.find(in: list).isIntact)
+		assertSame(DockLayout.reserve(0, in: list), [before, after, folder, last])
+	}
+
+	func testRestIsFoundWhenOneWasDraggedOut() {
+		let list = DockLayout.marked(stripped(4).dropFirst() + [folder], tiles: 5, ownSpacers: 0)
+		XCTAssertEqual(DockLayout.find(in: list).indexes, Array(0...3))
+		assertSame(DockLayout.reserve(0, in: list), [folder])
+	}
+
+	func testTwoSetsWithoutMarksBecomeOne() {
+		let list = DockLayout.marked(stripped(4) + stripped(4) + [folder], tiles: 5, ownSpacers: 5, ownAtFirst: 0)
+		XCTAssertEqual(DockLayout.find(in: list).indexes, Array(0...9))
+		XCTAssertFalse(DockLayout.find(in: list).isIntact)
+		assertSame(DockLayout.reserve(4, in: list), DockLayout.reserve(4, in: [folder]))
+	}
+
+	func testListStaysWhenNothingIsSurelyOurs() {
+		let own = [spacer(), folder, spacer()]
+		assertSame(DockLayout.marked(own, tiles: 5, ownSpacers: 2), own)
+
+		let broken = Array(stripped(4).dropFirst()) + own
+		assertSame(DockLayout.marked(broken, tiles: 5, ownSpacers: 2), broken)
+		XCTAssertEqual(DockLayout.unmarkedSpacers(in: broken), 6)
+
+		let full = DockLayout.reserve(4, in: own)
+		assertSame(DockLayout.marked(full, tiles: 5, ownSpacers: 0), full)
+		assertSame(DockLayout.marked(own, tiles: 0, ownSpacers: 0), own)
+	}
+
+	func testWholeSetWinsOverCounting() {
+		let own = spacer()
+		let list = DockLayout.marked([own] + stripped(4) + [folder], tiles: 5, ownSpacers: 0)
+		XCTAssertEqual(DockLayout.find(in: list).indexes, Array(1...5))
+		assertSame(DockLayout.reserve(0, in: list), [own, folder])
+	}
+
+	func testBlankTilesBesideMarkedOnesStayOwn() {
+		let rest = Array(DockLayout.reserve(4, in: [folder]).dropFirst()) + [spacer()]
+		assertSame(DockLayout.marked(rest, tiles: 5, ownSpacers: 0), rest)
+	}
+
+	func testOlderSetsOfAnotherSizeAreFoundInTheDoubledState() {
+		let sets = stripped(4) + stripped(10) + stripped(1) + [folder]
+		let list = DockLayout.marked(sets, tiles: 5, ownSpacers: 13, ownAtFirst: 0)
+		XCTAssertEqual(DockLayout.find(in: list).indexes, Array(0...17))
+		assertSame(DockLayout.reserve(0, in: list), [folder])
+
+		// With a blank tile of the person's somewhere, the front of a longer row may be it.
+		XCTAssertEqual(DockLayout.find(in: DockLayout.marked(sets, tiles: 5, ownSpacers: 13, ownAtFirst: 1)).indexes, Array(0...4) + Array(11...17))
+		// Without the backup nothing says that the second set of five isn't the person's.
+		assertSame(DockLayout.marked(sets, tiles: 5, ownSpacers: 13), sets)
+	}
+
+	func testOneSetLeftOfTheDoubledStateIsFound() {
+		let list = DockLayout.marked(stripped(4) + [folder], tiles: 5, ownSpacers: 5, ownAtFirst: 0)
+		XCTAssertEqual(DockLayout.find(in: list).indexes, Array(0...4))
+		XCTAssertTrue(DockLayout.find(in: list).isIntact)
+	}
+
+	func testSingleSpacersStayOwnInTheDoubledState() {
+		let front = spacer(), wide = spacer(), small = spacer("small-spacer-tile")
+		let list = DockLayout.marked([front, front] + stripped(4) + [folder, wide, folder, small], tiles: 5, ownSpacers: 5, ownAtFirst: 0)
+		XCTAssertEqual(DockLayout.find(in: list).indexes, Array(2...6))
+		assertSame(DockLayout.reserve(0, in: list), [front, front, folder, wide, folder, small])
+	}
+
+	func testASetOfThePersonsOwnIsNeverTaken() {
+		// The person had five blank tiles before Bar, in the form of one of our sets.
+		let two = stripped(4) + [folder] + stripped(4)
+		assertSame(DockLayout.marked(two, tiles: 5, ownSpacers: 5, ownAtFirst: 5), two)
+		assertSame(DockLayout.marked(two, tiles: 5, ownSpacers: 5), two)
+		XCTAssertEqual(DockLayout.find(in: DockLayout.marked(two, tiles: 5, ownSpacers: 5, ownAtFirst: 0)).indexes, Array(0...4) + Array(6...10))
+		// More sets than the blank tiles the person didn't have.
+		assertSame(DockLayout.marked(two, tiles: 5, ownSpacers: 8, ownAtFirst: 3), two)
+	}
+
+	func testBlankTilesThatAreNoSetStayOwn() {
+		// Ours were taken out and a wide one added.
+		let one = [spacer(), folder]
+		assertSame(DockLayout.marked(one, tiles: 5, ownSpacers: 0, ownAtFirst: 0), one)
+		let noSeparator = Array(stripped(4).dropLast()) + [folder]
+		assertSame(DockLayout.marked(noSeparator, tiles: 5, ownSpacers: 0, ownAtFirst: 0), noSeparator)
+		let apart = stripped(2) + [folder, spacer()]
+		assertSame(DockLayout.marked(apart, tiles: 5, ownSpacers: 0, ownAtFirst: 0), apart)
+		// The smallest set there is, one widget of one tile.
+		XCTAssertEqual(DockLayout.find(in: DockLayout.marked(stripped(1) + [folder], tiles: 2, ownSpacers: 0)).indexes, [0, 1])
+	}
+
+	func testDockThatDropsMarksIsRemembered() {
+		let raw = stripped(4) + [folder]
+		XCTAssertTrue(DockLayout.strips(raw: raw, list: DockLayout.marked(raw, tiles: 5, ownSpacers: 0)))
+		XCTAssertFalse(DockLayout.strips(raw: raw, list: raw))
+		// Right after our own restart, when the tiles we added can't be told.
+		XCTAssertTrue(DockLayout.strips(raw: raw, list: raw, afterEdit: .lostMarks))
+		XCTAssertFalse(DockLayout.strips(raw: raw, list: raw, afterEdit: .changed))
+		let kept = DockLayout.reserve(2, in: [spacer(), folder])
+		XCTAssertFalse(DockLayout.strips(raw: kept, list: kept, afterEdit: .lostMarks))
+		XCTAssertFalse(DockLayout.strips(raw: kept, list: kept))
+	}
+
+	func testNoSecondSetWhenThePersonTookTheirBlankTilesOut() {
+		// Ours are the two, and the two the person had are gone. By the numbers alone nothing is missing.
+		let list = DockLayout.marked(stripped(1) + [folder], tiles: 2, ownSpacers: 2, ownAtFirst: 2)
+		XCTAssertTrue(DockLayout.find(in: list).indexes.isEmpty)
+		XCTAssertTrue(DockLayout.hasLostMarks(in: list, tiles: 2, ownSpacers: 2, strips: true))
+		XCTAssertFalse(DockLayout.hasLostMarks(in: list, tiles: 2, ownSpacers: 2, strips: false))
+	}
+
+	func testLostMarksOnlyWhenBlankTilesAreUnexplained() {
+		let whole = DockLayout.marked(stripped(4) + [folder], tiles: 5, ownSpacers: 0)
+		XCTAssertFalse(DockLayout.hasLostMarks(in: whole, tiles: 5, ownSpacers: 0, strips: true))
+		// One dragged out: all that are left are recognised, so the set may be repaired.
+		let short = DockLayout.marked(stripped(3) + [folder], tiles: 5, ownSpacers: 0)
+		XCTAssertFalse(DockLayout.hasLostMarks(in: short, tiles: 5, ownSpacers: 0, strips: true))
+		XCTAssertFalse(DockLayout.hasLostMarks(in: [folder], tiles: 5, ownSpacers: 0, strips: true))
+		// A Dock that keeps marks: the person's own tile beside nothing of ours is just theirs.
+		XCTAssertFalse(DockLayout.hasLostMarks(in: [spacer(), folder], tiles: 5, ownSpacers: 1, strips: false))
+		XCTAssertTrue(DockLayout.hasLostMarks(in: [spacer(), spacer(), folder], tiles: 5, ownSpacers: 1, strips: false))
+		XCTAssertTrue(DockLayout.hasLostMarks(in: [spacer(), folder], tiles: 5, ownSpacers: 1, strips: true))
+	}
+
+	func testEditThatLostItsMarksIsDone() {
+		let own = spacer()
+		let list = DockLayout.marked(stripped(4) + [own, folder], tiles: 5, ownSpacers: 1)
+		XCTAssertEqual(DockLayout.outcome(of: list, wanted: 4, ownSpacers: 1), .done)
+		XCTAssertEqual(DockLayout.outcome(of: DockLayout.reserve(4, in: [own, folder]), wanted: 4, ownSpacers: 1), .done)
+		XCTAssertEqual(DockLayout.outcome(of: [own, folder], wanted: 0, ownSpacers: 1), .done)
+	}
+
+	func testNoSecondSetAfterUnknownBlankTilesAppeared() {
+		let own = spacer()
+		// Marks gone and the separator became a wide tile, so nothing tells them from the person's.
+		let unknown = (0..<5).map { _ in spacer() } + [own, folder]
+		XCTAssertEqual(DockLayout.outcome(of: DockLayout.marked(unknown, tiles: 5, ownSpacers: 1), wanted: 4, ownSpacers: 1), .lostMarks)
+	}
+
+	func testSavedListWithNewBlankTilesEndsTheEdit() {
+		// Read back right after the write: not the list that was written, and it holds blank tiles nobody had before.
+		XCTAssertEqual(DockLayout.outcome(of: stripped(4) + [folder], wanted: 4, ownSpacers: 0), .lostMarks)
+		XCTAssertEqual(DockLayout.outcome(of: [spacer(), spacer(), folder], wanted: 4, ownSpacers: 1), .lostMarks)
+		// Another program changed something else: the old record still holds, and one more try is safe.
+		XCTAssertEqual(DockLayout.outcome(of: [spacer(), folder], wanted: 4, ownSpacers: 1), .changed)
+		XCTAssertEqual(DockLayout.outcome(of: [folder], wanted: 4, ownSpacers: 0), .changed)
+	}
+
+	func testBlankTilesThatCameBackAreStillUnknown() {
+		let old = stripped(4) + stripped(4) + [folder]
+		XCTAssertTrue(DockLayout.isCleared(DockLayout.withoutSpacers(old)))
+		// The Dock saved its old list over the cleared one. With the record put back, the banner shows as before.
+		XCTAssertFalse(DockLayout.isCleared(old))
+		let list = DockLayout.marked(old, tiles: 5, ownSpacers: 5)
+		XCTAssertTrue(DockLayout.hasLostMarks(in: list, tiles: 5, ownSpacers: 5, strips: false))
+		XCTAssertFalse(DockLayout.hasLostMarks(in: list, tiles: 0, ownSpacers: 0, strips: true))
+	}
+
+	func testEditThatTheDockOverwroteMayBeTriedAgain() {
+		let own = spacer()
+		XCTAssertEqual(DockLayout.outcome(of: [own, folder], wanted: 4, ownSpacers: 1), .changed)
+		XCTAssertEqual(DockLayout.outcome(of: DockLayout.reserve(3, in: [own, folder]), wanted: 4, ownSpacers: 1), .changed)
+	}
+
 	// MARK: Items on screen
 
 	private let app = DockItem(subrole: "AXApplicationDockItem", title: "Finder"), divider = DockItem(subrole: "AXSeparatorDockItem", title: "")
@@ -321,6 +500,30 @@ final class BarTests: XCTestCase {
 		XCTAssertEqual(phases([(300, 1199), (400, 1199), (500, 1199)], &reveal), [.waiting, .waiting, .waiting], "standing still off the display")
 		XCTAssertEqual(phases([(600, 1100), (640, 1100), (660, 1100)], &reveal), [.waiting, .waiting, .shown], "a new place")
 		XCTAssertEqual(reveal.rest(onDisplayEndingAt: 1117), 1100)
+	}
+
+	func testTilesTheDockDoesntShow() {
+		var missing = MissingTiles()
+		func isMissing(_ time: Double, items: Int = 12, areFound: Bool = false) -> Bool {
+			missing.update(itemCount: items, areFound: areFound, time: time)
+			return missing.areMissing
+		}
+		XCTAssertFalse(isMissing(100))
+		XCTAssertFalse(isMissing(104.9))
+		XCTAssertTrue(isMissing(105))
+		XCTAssertTrue(isMissing(106, items: 0), "a failed read doesn't clear it")
+		missing.interrupt()
+		XCTAssertTrue(missing.areMissing, "nor does a Dock that hides")
+		XCTAssertTrue(isMissing(200))
+		XCTAssertFalse(isMissing(200.5, areFound: true), "goes away by itself")
+
+		XCTAssertFalse(isMissing(201), "counts from the start again")
+		XCTAssertFalse(isMissing(204, items: 0), "the Dock's items couldn't be read")
+		XCTAssertFalse(isMissing(207))
+		missing.interrupt()
+		XCTAssertFalse(isMissing(213), "the Dock was hidden in between")
+		XCTAssertFalse(isMissing(217.9))
+		XCTAssertTrue(isMissing(218))
 	}
 
 	// MARK: Leaving a card

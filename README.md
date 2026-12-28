@@ -30,7 +30,7 @@ Hold a key (right ⌘ by default) and the trackpad becomes a control pad. The po
 - **Draw a shape** in the middle to run an action, such as a circle for Mission Control. You can teach it your own shapes.
 - **Feel it.** The trackpad vibrates as you go. Volume and brightness get stronger towards 100 %. Settings has the strength and how often the bumps come.
 
-Every app can have its own layout. There are templates to start from, and you can export a layout and share it as a `.mactweakspad` file.
+Every app can have its own layout. There are templates to start from, and you can export a layout and share it as a `.mactweakspad` file. Double-click such a file to add its layout.
 
 ## Bar
 
@@ -60,7 +60,7 @@ Choose and order the widgets in Settings. There is room for 12 spaces: Now Playi
 
 Bar is off at first. Turning it on adds blank spaces to the Dock and restarts it, which takes about a second. A thin line right of the widgets has a small space of its own. Before the first change, MacTweaks saves the Dock's settings as `Dock-before-Bar.plist` in `~/Library/Application Support/MacTweaks`.
 
-Turning Bar off or choosing Quit MacTweaks takes the spaces out again. If MacTweaks ends in another way, such as at logout, they stay in the Dock and the next launch uses them. If something doesn't fit, for example after you drag a space out of the Dock, the Bar page says so and doesn't change the Dock until you choose Repair.
+Turning Bar off or choosing Quit MacTweaks takes the spaces out again. If MacTweaks ends in another way, such as at logout, they stay in the Dock and the next launch uses them. If something doesn't fit, for example after you drag a space out of the Dock, the Bar page says so and doesn't change the Dock until you choose Repair. If it can't tell its spaces from blank spaces of your own, it offers to remove them all.
 
 Bar needs the Dock at the bottom of the screen.
 

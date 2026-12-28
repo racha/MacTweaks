@@ -18,10 +18,14 @@ final class AppModel {
 	var teachCapture: (([CGPoint]) -> Void)?
 	var taughtLayoutID: Layout.ID?
 	var barStatus = DockSpaceStatus()
+	/// macOS runs a downloaded copy that was never moved from a temporary place. That place is gone after a restart, and with it what was allowed or set up for it.
+	var needsMoving = Bundle.main.bundlePath.contains("/AppTranslocation/")
 	/// Widgets that wait for "Apply changes". Not saved.
 	private(set) var barDraft: [WidgetKind]?
 	/// The settings window goes there and sets it back to nil.
 	var requestedPage: SettingsPage?
+	/// The Pad page selects it, and the settings window sets it back to nil.
+	var requestedLayout: Layout.ID?
 
 	/// Set when the saved settings could not be read and defaults were loaded instead.
 	private(set) var loadIssue: ConfigStore.LoadIssue?

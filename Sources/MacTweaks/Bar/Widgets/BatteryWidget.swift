@@ -135,9 +135,11 @@ private struct BatteryTile: View {
 		}
 		.overlay(alignment: .top) {
 			if state?.isCharging == true {
-				Image(systemName: "bolt.fill").font(.system(size: size.height * 0.19, weight: .black)).foregroundStyle(color).padding(.horizontal, size.height * 0.04).background(Look.dark, in: .capsule).offset(y: -size.height * 0.07)
+				Image(systemName: "bolt.fill").font(.system(size: size.height * 0.19, weight: .black)).foregroundStyle(color).padding(.horizontal, size.height * 0.04).background { Capsule().blendMode(.destinationOut) }.offset(y: -size.height * 0.07)
 			}
 		}
+		// The bolt cuts a gap into the ring, so the tile and its light show through.
+		.compositingGroup()
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
 	}
 }

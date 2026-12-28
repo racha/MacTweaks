@@ -7,16 +7,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	// Hidden option for test runs, to leave the real settings alone.
 	private let testConfigPath = CommandLine.value(after: "--config")
 	private var coordinator: AppCoordinator?
+	private var model: AppModel?
+	private var filesToImport: [URL] = []
+	/// Off until the app has launched and while a file is being imported: its questions keep events running, so another file can arrive meanwhile.
+	private var canImport = false
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		NSApp.setActivationPolicy(.accessory)
 		let isLoginLaunch = Self.isLoginLaunch
-		// Before the settings load, because HoldPad saves its last changes when it quits.
-		guard Dialogs.resolveOldApp() else { return NSApp.terminate(nil) }
+		// Before the settings load, because the other app saves its last changes when it quits. A test run with its own settings may run beside the real one.
+		guard testConfigPath != nil || Dialogs.resolveOtherCopy(), Dialogs.resolveOldApp() else { return NSApp.terminate(nil) }
 
-		let coordinator = AppCoordinator(model: testConfigPath.map { AppModel(store: ConfigStore(url: URL(filePath: $0))) } ?? AppModel())
+		let model = testConfigPath.map { AppModel(store: ConfigStore(url: URL(filePath: $0))) } ?? AppModel()
+		let coordinator = AppCoordinator(model: model)
+		self.model = model
 		self.coordinator = coordinator
 		coordinator.launch(atLogin: isLoginLaunch)
+		canImport = true
+		importFiles()
+	}
+
+	/// Layout files from Finder. When one of them starts the app, this can run before the launch is done.
+	func application(_ application: NSApplication, open urls: [URL]) {
+		filesToImport += urls.filter(\.isFileURL)
+		importFiles()
+	}
+
+	private func importFiles() {
+		guard canImport, let model, !filesToImport.isEmpty else { return }
+
+		canImport = false
+		defer { canImport = true }
+		NSApp.activate()
+		var added: Layout.ID?
+		while !filesToImport.isEmpty { added = Dialogs.importLayout(at: filesToImport.removeFirst(), into: model) ?? added }
+		guard let added else { return }
+
+		model.requestedPage = .pad
+		model.requestedLayout = added
+		coordinator?.showSettings()
 	}
 
 	/// Only right while the app finishes launching, when the event that opened it is the current one.

@@ -4,7 +4,7 @@ import os
 
 /// What the Dock's settings say about our tiles.
 struct DockSpaceStatus: Equatable {
-	enum Problem { case sideDock, tilesChanged, marksLost, unreadable, noBackup, notWritten, changedMeanwhile, dockGone, tooManyRestarts }
+	enum Problem { case sideDock, tilesChanged, marksLost, unreadable, noBackup, notWritten, changedMeanwhile, dockGone, tooManyRestarts, notShown }
 
 	var found = DockLayout.Found()
 	var othersCount = 0
@@ -14,6 +14,15 @@ struct DockSpaceStatus: Equatable {
 	var hasBackup = false
 
 	var hasTiles: Bool { !found.indexes.isEmpty }
+
+	/// `areMissing` is what the Dock on screen says. It only counts when the settings are right and stay as they are.
+	func seen(areMissing: Bool) -> DockSpaceStatus {
+		guard areMissing, problem == nil, !isEditing else { return self }
+
+		var status = self
+		status.problem = .notShown
+		return status
+	}
 }
 
 /// Keeps the wanted number of blank tiles in the Dock. Everything below `queue` runs there, so there is never more than one edit.
@@ -48,6 +57,8 @@ final class DockSpace: @unchecked Sendable {
 	private var isFirstLook = true
 	private var due = 0.0
 	private var failure: DockSpaceStatus.Problem?
+	/// As `look` read it, so one step never sees two different lists.
+	private var others: [DockLayout.Tile]?
 
 	init(folder: URL) { backupURL = folder.appending(path: "Dock-before-Bar.plist") }
 
@@ -63,12 +74,12 @@ final class DockSpace: @unchecked Sendable {
 		}
 	}
 
-	/// Edits even when the person changed our tiles, or after a failure.
-	func retry() {
+	/// Edits even when the person changed our tiles, or after a failure. `evenIfRight` is for a Dock that doesn't show what its settings say: only a restart makes it read them again.
+	func retry(evenIfRight: Bool) {
 		queue.async { [self] in
 			isFirstLook = false
 			requestEdit(after: 0)
-			step()
+			step(evenIfRight: evenIfRight)
 		}
 	}
 
@@ -82,6 +93,19 @@ final class DockSpace: @unchecked Sendable {
 			requestEdit(after: 0)
 			step()
 			DispatchQueue.main.async(execute: done)
+		}
+	}
+
+	/// For blank tiles that can't be told apart: takes out every one right of the divider, the person's own too. Only ever on the person's own click.
+	func removeBlankSpaces() {
+		queue.async { [self] in
+			wanted = 0
+			isFirstLook = false
+			needsEdit = false
+			status.isEditing = true
+			publish()
+			failure = clear()
+			step()
 		}
 	}
 
@@ -100,15 +124,17 @@ final class DockSpace: @unchecked Sendable {
 		if delay > 0 { queue.asyncAfter(deadline: .now() + delay) { [self] in step() } }
 	}
 
-	private func step() {
+	private func step(evenIfRight: Bool = false) {
 		guard let wanted else { return }
 
 		look()
+		// The person waited as asked, so the banner with the button to remove them is back without another click.
+		if failure == .tooManyRestarts, hasLostMarks, recentRestarts.count < Self.restartLimit { failure = nil }
 		// Taken out or changed since the last run: that was the person, so ask before putting them back.
 		if isFirstLook, wanted > 0, let record, status.found.indexes.count < record.tiles || !status.found.isIntact { needsEdit = false }
 		isFirstLook = false
 
-		if isRight { (needsEdit, failure) = (false, nil) }
+		if isRight, !evenIfRight { (needsEdit, failure) = (false, nil) }
 		if needsEdit, Self.now >= due, canEdit {
 			status.isEditing = true
 			publish()
@@ -124,7 +150,25 @@ final class DockSpace: @unchecked Sendable {
 		schedule(isOn: wanted > 0 || needsEdit || status.problem != nil)
 	}
 
-	private var others: [DockLayout.Tile]? { Self.value(Self.othersKey) as? [DockLayout.Tile] }
+	/// The Dock's list as it is saved now. Some Docks drop every mark when they save it, so ours are also told by what the last edit left.
+	private func read() -> [DockLayout.Tile]? {
+		let list = saved()
+		guard let list, let record else { return list }
+
+		let marked = DockLayout.marked(list, tiles: record.tiles, ownSpacers: record.ownSpacers, ownAtFirst: ownAtFirst)
+		if DockLayout.strips(raw: list, list: marked) { rememberStripping() }
+		return marked
+	}
+
+	/// The list with only the marks that are really in it.
+	private func saved() -> [DockLayout.Tile]? {
+		_ = Self.synchronize()
+		return Self.value(Self.othersKey) as? [DockLayout.Tile]
+	}
+
+	/// The blank tiles in the backup, which is from before Bar changed anything. Nil without a readable one.
+	private lazy var ownAtFirst = (readBackup()?[Self.othersKey] as? [DockLayout.Tile]).map(DockLayout.unmarkedSpacers)
+
 	private var isAtBottom: Bool { ["bottom", nil].contains(Self.value("orientation") as? String) }
 
 	private var isRight: Bool {
@@ -137,8 +181,8 @@ final class DockSpace: @unchecked Sendable {
 
 	private var problem: DockSpaceStatus.Problem? {
 		if others == nil { return isRight ? nil : .unreadable }
-		if hasLostMarks { return .marksLost }
 		if let failure { return failure }
+		if hasLostMarks { return .marksLost }
 		guard wanted != 0 else { return nil }
 
 		if !isAtBottom { return .sideDock }
@@ -148,11 +192,11 @@ final class DockSpace: @unchecked Sendable {
 	/// Fewer of our tiles than we left there, but more blank ones than the person had: those may be ours, so nothing is touched.
 	private var hasLostMarks: Bool {
 		guard let record, let others else { return false }
-		return status.found.indexes.count < record.tiles && DockLayout.unmarkedSpacers(in: others) > record.ownSpacers
+		return DockLayout.hasLostMarks(in: others, tiles: record.tiles, ownSpacers: record.ownSpacers, strips: record.strips)
 	}
 
 	private func look() {
-		_ = Self.synchronize()
+		others = read()
 		status.found = DockLayout.find(in: others ?? [])
 		status.othersCount = others?.count ?? 0
 	}
@@ -182,22 +226,28 @@ final class DockSpace: @unchecked Sendable {
 	// MARK: Editing
 
 	private func edit(to count: Int) -> DockSpaceStatus.Problem? {
-		guard saveBackup() else { return .noBackup }
+		// Taking our tiles out only undoes what we did, so it doesn't wait for a backup that can't be read or made.
+		guard saveBackup() || count == 0 else { return .noBackup }
 
 		var problem = DockSpaceStatus.Problem.changedMeanwhile
 		for _ in 1...2 {
 			guard recentRestarts.count < Self.restartLimit else { return .tooManyRestarts }
 
-			_ = Self.synchronize()
-			guard let before = others else { return .unreadable }
+			guard let before = read() else { return .unreadable }
 
 			let next = DockLayout.reserve(count, in: before)
-			let oldRecord = record
-			record = Record(tiles: next.count - DockLayout.reserve(0, in: before).count, ownSpacers: DockLayout.unmarkedSpacers(in: before))
+			let (oldRecord, ownSpacers) = (record, DockLayout.unmarkedSpacers(in: before))
+			record = Record(tiles: next.count - DockLayout.reserve(0, in: before).count, ownSpacers: ownSpacers, strips: oldRecord?.strips ?? false)
 			let isSaved = Self.write(next)
-			guard isSaved, others as NSArray? == next as NSArray else {
+			let list = isSaved ? saved() : nil
+			guard let list, list as NSArray == next as NSArray else {
 				// An unsaved list would be saved with the next one. Another program's list stays.
 				if !isSaved { _ = Self.write(before) }
+				// More blank tiles than before, and not ours by their marks: with the old record another try would add a set beside them.
+				if let list, DockLayout.outcome(of: list, wanted: count, ownSpacers: ownSpacers) == .lostMarks {
+					rememberStripping()
+					return .marksLost
+				}
 				record = oldRecord
 				problem = isSaved ? .changedMeanwhile : .notWritten
 				continue
@@ -206,10 +256,39 @@ final class DockSpace: @unchecked Sendable {
 			guard restartDock() else { return .dockGone }
 
 			look()
-			if status.found.widgetTiles == count, status.found.isIntact { return nil }
-			problem = .changedMeanwhile
+			let outcome = DockLayout.outcome(of: others ?? [], wanted: count, ownSpacers: ownSpacers)
+			if DockLayout.strips(raw: others ?? [], list: others ?? [], afterEdit: outcome) { rememberStripping() }
+			switch outcome {
+			case .done: return nil
+			// The record stays, so these tiles are never taken for the person's own and nothing is added to them.
+			case .lostMarks: return .marksLost
+			case .changed: problem = .changedMeanwhile
+			}
 		}
 		return problem
+	}
+
+	/// Goes on without a backup, because this is the way out when nothing else works.
+	private func clear() -> DockSpaceStatus.Problem? {
+		guard !isSessionEnding else { return nil }
+		guard recentRestarts.count < Self.restartLimit else { return .tooManyRestarts }
+		guard let before = read() else { return .unreadable }
+
+		_ = saveBackup()
+		let (next, cleared) = (DockLayout.withoutSpacers(before), Record(tiles: 0, ownSpacers: 0, strips: record?.strips ?? false))
+		guard next.count < before.count else {
+			record = cleared
+			return nil
+		}
+		guard Self.write(next) else {
+			_ = Self.write(before)
+			return .notWritten
+		}
+		guard restartDock() else { return .dockGone }
+
+		// The record stays until the Dock is seen without them. One that saved its old list over ours still shows them, and the banner with its button has to come back.
+		if let list = saved(), DockLayout.isCleared(list) { record = cleared }
+		return nil
 	}
 
 	private static func value(_ key: String) -> CFPropertyList? { CFPreferencesCopyValue(key as CFString, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) }
@@ -237,7 +316,10 @@ final class DockSpace: @unchecked Sendable {
 		} catch {
 			return false
 		}
-		return readBackup() == settings as NSDictionary
+		guard readBackup() == settings as NSDictionary else { return false }
+
+		ownAtFirst = DockLayout.unmarkedSpacers(in: settings[Self.othersKey] as? [DockLayout.Tile] ?? [])
+		return true
 	}
 
 	private func readBackup() -> NSDictionary? {
@@ -246,16 +328,23 @@ final class DockSpace: @unchecked Sendable {
 
 	// MARK: Remembered between launches
 
-	/// What the last edit left in the Dock.
+	/// What the last edit left in the Dock, and what is known about this Dock.
 	private struct Record {
 		var tiles: Int
 		var ownSpacers: Int
+		/// This Dock was seen to drop our marks. Counts alone can't tell that from the person taking tiles out, so it is kept for good.
+		var strips: Bool
 	}
 
 	private var record: Record? {
-		get { (defaults.dictionary(forKey: "barDockTiles") as? [String: Int]).flatMap { saved in saved["tiles"].map { Record(tiles: $0, ownSpacers: saved["ownSpacers"] ?? 0) } } }
-		set { defaults.set(newValue.map { ["tiles": $0.tiles, "ownSpacers": $0.ownSpacers] }, forKey: "barDockTiles") }
+		get {
+			guard let saved = defaults.dictionary(forKey: "barDockTiles") as? [String: Int], let tiles = saved["tiles"] else { return nil }
+			return Record(tiles: tiles, ownSpacers: saved["ownSpacers"] ?? 0, strips: saved["strips"] == 1)
+		}
+		set { defaults.set(newValue.map { ["tiles": $0.tiles, "ownSpacers": $0.ownSpacers, "strips": $0.strips ? 1 : 0] }, forKey: "barDockTiles") }
 	}
+
+	private func rememberStripping() { if record?.strips == false { record?.strips = true } }
 
 	private var recentRestarts: [Double] {
 		(defaults.array(forKey: "barDockRestarts") as? [Double] ?? []).filter { (0..<Self.restartWindow).contains(Date.now.timeIntervalSince1970 - $0) }

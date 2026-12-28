@@ -5,6 +5,8 @@ import SwiftUI
 struct BarActions {
 	var repair: () -> Void = {}
 	var removeSpaces: () -> Void = {}
+	/// Every blank space right of the Dock's divider, the person's own too.
+	var removeBlankSpaces: () -> Void = {}
 	var showBackup: () -> Void = {}
 }
 
@@ -21,6 +23,7 @@ extension DockSpaceStatus.Problem {
 		case .changedMeanwhile: "Another change got in the way"
 		case .dockGone: "The Dock didn't come back"
 		case .tooManyRestarts: "Too many Dock restarts"
+		case .notShown: "The widgets' spaces can't be found in the Dock"
 		}
 	}
 
@@ -28,13 +31,14 @@ extension DockSpaceStatus.Problem {
 		switch self {
 		case .sideDock: "Bar needs the Dock at the bottom of the screen. Change that in System Settings, under Desktop & Dock."
 		case .tilesChanged: "Some of the widgets' spaces were moved or removed. Repair puts them back and restarts the Dock."
-		case .marksLost: "They may belong to Bar, but MacTweaks can't be sure, so it leaves the Dock alone. Drag them out of the Dock to remove them."
+		case .marksLost: "MacTweaks can't tell if they are Bar's, so it leaves the Dock alone. Removing takes out every blank space right of the Dock's divider, your own too, turns Bar off and restarts the Dock."
 		case .unreadable: "Nothing in the Dock was changed."
 		case .noBackup: "MacTweaks saves a copy of the Dock's settings before it changes them. That didn't work, so nothing was changed."
 		case .notWritten: "macOS didn't save the new settings."
 		case .changedMeanwhile: "The Dock's items were changed at the same moment, so MacTweaks stopped."
 		case .dockGone: "It didn't start again within 5 seconds."
 		case .tooManyRestarts: "MacTweaks restarts the Dock at most 3 times a minute. Wait a moment, then try again."
+		case .notShown: "The Dock on screen doesn't match its settings. Repair restarts the Dock, so it reads them again."
 		}
 	}
 }
@@ -183,6 +187,8 @@ private final class BarEditor {
 	func drop(_ kind: WidgetKind, isFromDock: Bool, at point: CGPoint) {
 		guard !isCancelled else { return }
 
+		// A removed tile is gone before its gesture could report the end.
+		defer { end() }
 		if let index = index(of: kind, at: point) { change(to: placed(kind, at: index)) } else if isFromDock { remove(kind) }
 	}
 
@@ -335,11 +341,14 @@ private struct BarProblems: View {
 
 	@Environment(\.allowAccessibility) private var allowAccessibility
 	@Environment(\.barActions) private var actions
+	@Environment(\.settingsColors) private var colors
 
 	var body: some View {
 		let status = model.barStatus
 		VStack(spacing: 0) {
-			if !model.accessibilityGranted {
+			if model.needsMoving {
+				MoveBanner()
+			} else if !model.accessibilityGranted {
 				Banner(title: "MacTweaks needs Accessibility", message: "Bar uses it to see where the Dock shows its spaces.") { Button("Allow Accessibility…", action: allowAccessibility) }
 			}
 
@@ -347,14 +356,19 @@ private struct BarProblems: View {
 				Banner(title: problem.title, message: problem.message) {
 					switch problem {
 					case .sideDock: EmptyView()
-					case .marksLost: Button("Show Dock settings backup in Finder", action: actions.showBackup)
-					case .tilesChanged: Button("Repair", action: actions.repair)
+					case .marksLost:
+						Button(action: actions.showBackup) { Text("Show backup").text().padding(.horizontal, 12).frame(height: 32) }
+							.buttonStyle(RowStyle(radius: 9, fill: colors.card))
+							.help("Show the copy of your Dock's settings from before Bar in Finder")
+
+						Button("Remove blank spaces", action: actions.removeBlankSpaces)
+					case .tilesChanged, .notShown: Button("Repair", action: actions.repair)
 					default: Button("Try again", action: actions.repair)
 					}
 				}
 			}
 
-			if status.hasTiles, !status.isEditing, !model.config.bar.enabled || !model.accessibilityGranted || status.problem != nil {
+			if status.hasTiles, !status.isEditing, status.problem != .notShown, !model.config.bar.enabled || !model.accessibilityGranted || status.problem != nil {
 				let message = model.config.bar.enabled ? "Removing them turns Bar off and restarts the Dock." : "Removing them restarts the Dock."
 				Banner(title: "The widgets' spaces are still in the Dock", message: message, isNeutral: true) { Button("Remove spaces from Dock", action: actions.removeSpaces) }
 			}

@@ -400,6 +400,8 @@ private final class TileView: NSView {
 		case .widget: owner?.onClick(widget.kind)
 		case .control(let id): use(id)
 		}
+		// A click can put other buttons under a still pointer.
+		hover(at: point(of: event))
 	}
 
 	override func rightMouseDown(with event: NSEvent) {
@@ -527,7 +529,7 @@ struct TileFrame: View {
 				.environment(\.pressedControl, look.pressedControl)
 				.foregroundStyle(.white)
 				.frame(width: size.width, height: size.height)
-				.background(.white.opacity(look.isPressed ? 0.12 : look.isHovered && look.hoveredControl == nil ? 0.06 : 0))
+				.background { HoverLight(opacity: look.isPressed ? 0.12 : look.isHovered ? 0.06 : 0, shape: Rectangle()) }
 				.darkSurface(cornerRadius: size.height * Self.cornerShare)
 		}
 	}

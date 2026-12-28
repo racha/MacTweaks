@@ -65,6 +65,9 @@ public struct Config: Codable, Equatable {
 		)
 	}
 
+	/// Whether these modifier flags hold the pad. Without a trackpad the key stays a plain key, or holding it would stop a mouse for nothing.
+	public func holdsPad(rawFlags: UInt64, hasTrackpad: Bool) -> Bool { enabled && hasTrackpad && activationKey.matches(rawFlags: rawFlags) }
+
 	public func layout(forFrontApp bundleID: String?) -> Layout {
 		guard let bundleID else { return layouts[0] }
 		if let exact = layouts.first(where: { $0.bundleID == bundleID }) { return exact }

@@ -348,10 +348,14 @@ private final class PlaybackHelper {
 		"""
 	/// Seconds before each new try after it ended by itself.
 	private static let retryWaits = [2, 10, 60]
+	/// A helper that told something and lasted this long worked, so the next one gets all tries again. One that keeps ending sooner still stops after the last wait.
+	private static let goodRun = 60.0
 
 	private let onNews: @MainActor (PlayerNews) -> Void
 	private var input: FileHandle?
 	private var retries = 0
+	private var started = Date.distantPast
+	private var hasNews = false
 
 	/// Nil when the library is missing, as after `swift build`, or still marked as downloaded: macOS may refuse to load it into perl then, with a warning at each try.
 	init?(onNews: @escaping @MainActor (PlayerNews) -> Void) {
@@ -388,17 +392,24 @@ private final class PlaybackHelper {
 		guard (try? process.run()) != nil else { return ended(library) }
 
 		self.input = input.fileHandleForWriting
+		(started, hasNews) = (.now, false)
 		DispatchQueue(label: "app.mactweaks.playback-helper").async { [weak self] in
 			var reader = LineReader()
 			while case let data = output.fileHandleForReading.availableData, !data.isEmpty {
-				for news in reader.lines(adding: data).compactMap({ PlayerNews(line: $0) }) { DispatchQueue.main.async { self?.onNews(news) } }
+				for news in reader.lines(adding: data).compactMap({ PlayerNews(line: $0) }) { DispatchQueue.main.async { self?.took(news) } }
 			}
 		}
+	}
+
+	private func took(_ news: PlayerNews) {
+		hasNews = true
+		onNews(news)
 	}
 
 	private func ended(_ library: URL) {
 		input = nil
 		onNews(.nothing)
+		if hasNews, Date.now.timeIntervalSince(started) > Self.goodRun { retries = 0 }
 		guard retries < Self.retryWaits.count else { return }
 
 		let wait = Self.retryWaits[retries]
@@ -624,6 +635,9 @@ private struct CoverView: View {
 
 /// Where the parts of the tile are, for drawing and for clicks.
 private struct TileLayout {
+	/// Of the buttons beside the play button, as a share of the tile's height.
+	static let sideWidth = 0.44
+
 	let cover: CGRect
 	let text: CGRect
 	/// From left to right.
@@ -634,7 +648,7 @@ private struct TileLayout {
 		func centered(x: CGFloat, width: CGFloat, height: CGFloat) -> CGRect { CGRect(x: x, y: (size.height - height) / 2, width: width, height: height) }
 		cover = centered(x: height * 0.08, width: height * 0.84, height: height * 0.84)
 
-		let (playWidth, sideWidth) = (height * PlayRing.share, height * 0.44)
+		let (playWidth, sideWidth) = (height * PlayRing.share, height * Self.sideWidth)
 		var buttons: [(PlayerButton, CGRect)] = []
 		var right = size.width - height * (hasSong ? 0.04 : 0.06)
 		for (button, width) in [(PlayerButton.next, sideWidth), (.play, playWidth), (.previous, sideWidth)] where hasSong || button == .play {
@@ -692,6 +706,9 @@ private struct TileTexts: View {
 
 private struct TileButton: View {
 	private static let pressedScale = 0.92
+	/// Of the button's width, which ends at the ring. Leaves a gap to the ring and to the text.
+	private static let circle = 0.82
+	private static let symbol = 0.4
 
 	let players: Players
 	let button: PlayerButton
@@ -709,10 +726,11 @@ private struct TileButton: View {
 			if button == .play {
 				PlayRing(players: players, symbol: symbol, isHovered: isHovered, side: size.height * PlayRing.share)
 			} else {
+				let circle = size.height * TileLayout.sideWidth * Self.circle
 				Image(systemName: symbol)
-					.font(.system(size: size.height * 0.23, weight: .bold))
-					.frame(width: size.height * 0.44, height: size.height * 0.44)
-					.background(isHovered ? WidgetPalette.button : .clear, in: .circle)
+					.font(.system(size: size.height * TileLayout.sideWidth * Self.symbol, weight: .bold))
+					.frame(width: circle, height: circle)
+					.background { HoverLight(opacity: isHovered ? Look.hoverOpacity : 0, shape: Circle()) }
 			}
 		}
 		.scaleEffect(pressed == button.rawValue && !reduceMotion ? Self.pressedScale : 1)
@@ -734,9 +752,12 @@ private struct PlayRing: View {
 
 	var body: some View {
 		let (accent, line) = (players.accent, side * Self.line)
+		let hover = Look.hover(on: accent)
 
 		ZStack {
-			Circle().fill(accent).animation(coverFade, value: players.coverID).brightness(isHovered ? 0.08 : 0).frame(width: side * Self.circle, height: side * Self.circle)
+			Circle().fill(accent).animation(coverFade, value: players.coverID)
+				.overlay { HoverLight(color: hover.color, opacity: isHovered ? hover.opacity : 0, shape: Circle()) }
+				.frame(width: side * Self.circle, height: side * Self.circle)
 
 			Image(systemName: symbol).font(.system(size: side * 0.34, weight: .bold)).foregroundStyle(WidgetPalette.background)
 

@@ -19,9 +19,16 @@ enum Look {
 	static let ring = 0.84
 	static let ringLine = 0.075
 	static let pressedScale = 0.92
+	/// On the tile and on grey buttons.
+	static let hoverOpacity = 0.18
+	static let fade = Animation.easeOut(duration: 0.12)
 
 	private static let smallestText = 10.0
 	private static let roomyHeight = 48.0
+	/// How much brighter `hoverOpacity` makes a grey button.
+	private static let hoverStep = 0.135
+	/// Lighter colours get darker under the pointer, because white hardly shows on them.
+	private static let lightestLift = 0.7
 
 	/// Below this, a circle has no space for two lines of readable text.
 	static func isRoomy(_ size: CGSize) -> Bool { size.height >= roomyHeight }
@@ -30,11 +37,31 @@ enum Look {
 	static func detail(_ size: CGSize) -> Font { .system(size: max(smallestText, size.height * 0.2), weight: .medium) }
 
 	/// Dark on light accents, white on the others.
-	static func content(on color: Color) -> Color {
-		guard let color = NSColor(color).usingColorSpace(.sRGB) else { return .white }
+	static func content(on color: Color) -> Color { brightness(of: color) > 0.5 ? dark : .white }
 
-		return 0.299 * color.redComponent + 0.587 * color.greenComponent + 0.114 * color.blueComponent > 0.5 ? dark : .white
+	/// What to lay over a coloured button under the pointer. The change is as strong on every colour.
+	static func hover(on color: Color) -> (color: Color, opacity: Double) {
+		let brightness = brightness(of: color)
+		return brightness < lightestLift ? (.white, hoverStep / (1 - brightness)) : (.black, hoverStep / brightness)
 	}
+
+	private static func brightness(of color: Color) -> Double {
+		guard let color = NSColor(color).usingColorSpace(.sRGB) else { return 0 }
+
+		return 0.299 * color.redComponent + 0.587 * color.greenComponent + 0.114 * color.blueComponent
+	}
+}
+
+/// Light under the pointer. Only its opacity fades: an animated place or size would lag behind the magnifying Dock.
+/// `animation(_:value:)` would also animate a size that changes in the same update.
+struct HoverLight<S: SwiftUI.Shape>: View {
+	var color = Color.white
+	let opacity: Double
+	let shape: S
+
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	var body: some View { shape.fill(color).animation(reduceMotion ? nil : Look.fade) { $0.opacity(opacity) } }
 }
 
 /// A round button on a tile, drawn where its `TileControl` takes clicks. Its parent must fill the tile.
@@ -50,12 +77,13 @@ struct LookTileButton<Label: View>: View {
 
 	var body: some View {
 		let (id, frame) = (control.id, control.frame)
+		let hover = isMain ? Look.hover(on: tint) : (color: .white, opacity: Look.hoverOpacity)
 		label
 			.foregroundStyle(isMain ? Look.content(on: tint) : .white)
 			.frame(width: frame.width, height: frame.height)
-			.background { Circle().fill(isMain ? tint : Look.control).overlay { Circle().fill(.white.opacity(hovered == id ? 0.18 : 0)) } }
+			.background { Circle().fill(isMain ? tint : Look.control).overlay { HoverLight(color: hover.color, opacity: hovered == id ? hover.opacity : 0, shape: Circle()) } }
 			.scaleEffect(pressed == id && !reduceMotion ? Look.pressedScale : 1)
-			.animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed == id)
+			.animation(reduceMotion ? nil : Look.fade, value: pressed == id)
 			.position(x: frame.midX, y: frame.midY)
 	}
 }

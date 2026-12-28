@@ -29,6 +29,8 @@ final class DockFollower {
 
 	/// On the main thread, only when something changed. The frames are the ones where the Dock stands still, also while it slides. Nil while our tiles are out of sight.
 	var onChange: (DockReveal.Phase, DockGeometry?) -> Void = { _, _ in }
+	/// On the main thread: whether the Dock was without our tiles for a while, until they are found.
+	var onMissing: (Bool) -> Void = { _ in }
 
 	private let queue = DispatchQueue(label: "app.mactweaks.dock-follower", qos: .userInteractive, autoreleaseFrequency: .workItem)
 	private let isReading = OSAllocatedUnfairLock(initialState: false)
@@ -53,6 +55,12 @@ final class DockFollower {
 	private var magnifiedSize: CGFloat?
 	private var tiles: [AXUIElement] = []
 	private var lastItemCheck = 0.0
+	private var missing = MissingTiles() {
+		didSet {
+			let areMissing = missing.areMissing
+			if areMissing != oldValue.areMissing { DispatchQueue.main.async { [self] in onMissing(areMissing) } }
+		}
+	}
 
 	private var reveal = DockReveal()
 	private var restWidth = DockRestSize()
@@ -80,6 +88,8 @@ final class DockFollower {
 		}
 	}
 
+	func editStarted() { queue.async { [self] in missing = MissingTiles() } }
+
 	private func stop() {
 		hide()
 		timer?.cancel()
@@ -105,6 +115,7 @@ final class DockFollower {
 	private func check() {
 		if pid == 0 || kill(pid, 0) != 0 {
 			hide()
+			forgetItems()
 			(pid, windowID) = (0, 0)
 			// Looking through all processes on every check would cost too much while there is no Dock.
 			guard now - lastSearch > Self.pidInterval else { return }
@@ -112,7 +123,6 @@ final class DockFollower {
 			pid = DockSpace.dockPid() ?? 0
 			(lastSearch, pidFound) = (pid == 0 ? now : 0, now)
 			(reveal, restWidth) = (DockReveal(), DockRestSize())
-			forgetItems()
 		}
 		guard pid != 0 else { return }
 
@@ -217,6 +227,7 @@ final class DockFollower {
 
 		stopLink()
 		(isShown, last) = (false, nil)
+		missing.interrupt()
 		disappear()
 	}
 
@@ -312,6 +323,7 @@ final class DockFollower {
 	private func forgetItems() {
 		(list, tiles) = (nil, [])
 		lastItemCheck = 0
+		missing = MissingTiles()
 	}
 
 	private func checkItems() {
@@ -341,6 +353,7 @@ final class DockFollower {
 
 		let items = elements.map { DockItem(subrole: value(limited($0), kAXSubroleAttribute) as? String ?? "", title: value($0, kAXTitleAttribute) as? String ?? "") }
 		tiles = DockItems.pick(ours, othersCount: othersCount, from: items).map { elements[$0] }
+		missing.update(itemCount: itemCount, areFound: !tiles.isEmpty, time: now)
 	}
 
 	/// Without a limit, a Dock that hangs holds up every read for 6 seconds.

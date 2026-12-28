@@ -59,6 +59,7 @@ final class Simulator {
 		print("\(mode.rawValue), \(placement.rawValue)")
 		let folder = FileManager.default.temporaryDirectory.appending(path: "MacTweaksSimulator-\(UUID().uuidString)")
 		let model = AppModel(store: ConfigStore(url: folder.appending(path: "config.json")))
+		model.trackpadFound = true
 		model.config = Config(indicatorMode: mode, indicatorPlacement: placement, layouts: [script.layout])
 		var recorder: Recorder!
 		let coordinator = AppCoordinator(model: model) { performer in

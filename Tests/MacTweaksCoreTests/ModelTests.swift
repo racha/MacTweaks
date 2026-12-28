@@ -42,6 +42,14 @@ final class ModelTests: XCTestCase {
 		XCTAssertEqual(try roundTrip(Config()).layouts[0].shapes[0].samples.count, 4)
 	}
 
+	func testKeyOnlyHoldsThePadWithATrackpad() {
+		let (rightCommand, leftCommand): (UInt64, UInt64) = (0x100010, 0x100008)
+		XCTAssertTrue(Config().holdsPad(rawFlags: rightCommand, hasTrackpad: true))
+		XCTAssertFalse(Config().holdsPad(rawFlags: rightCommand, hasTrackpad: false))
+		XCTAssertFalse(Config().holdsPad(rawFlags: leftCommand, hasTrackpad: true))
+		XCTAssertFalse(Config(enabled: false).holdsPad(rawFlags: rightCommand, hasTrackpad: true))
+	}
+
 	func testEverythingIsAlwaysFirst() throws {
 		var config = Config()
 		let app = Layout(name: "App", bundleID: "a.b", buttonsEnabled: false)

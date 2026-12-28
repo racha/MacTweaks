@@ -107,6 +107,8 @@ struct PadPane: View {
 	private var problem: some View {
 		if !model.multitouchAvailable {
 			Banner(title: "This macOS version isn't supported", message: "MacTweaks can't read the trackpad here.") {}
+		} else if model.needsMoving {
+			MoveBanner()
 		} else if !model.accessibilityGranted {
 			Banner(title: "MacTweaks needs Accessibility", message: "Allow it in Privacy & Security. The pad starts working right away.") {
 				Button("Allow Accessibility…", action: allowAccessibility)

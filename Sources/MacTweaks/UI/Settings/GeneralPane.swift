@@ -18,7 +18,7 @@ struct GeneralPane: View {
 
 				StyleSetting(style: $model.config.style)
 
-				LoginItemToggle()
+				LoginItemToggle(needsMoving: model.needsMoving)
 			}
 			.frame(width: Self.columnWidth)
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -121,11 +121,16 @@ private struct StyleTile: View {
 }
 
 private struct LoginItemToggle: View {
+	/// A login item for a temporary place would point at nothing after a restart.
+	let needsMoving: Bool
+
 	@State private var status = SMAppService.mainApp.status
 	@State private var error: String?
 
 	var body: some View {
-		LoginItemRow(isOn: Binding(get: { status == .enabled || status == .requiresApproval }, set: set), needsApproval: status == .requiresApproval, error: error)
+		let note = needsMoving ? "Move MacTweaks to your Applications folder first." : error
+		LoginItemRow(isOn: Binding(get: { status == .enabled || status == .requiresApproval }, set: set), needsApproval: status == .requiresApproval, error: note)
+			.disabled(needsMoving)
 			.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in status = SMAppService.mainApp.status }
 	}
 

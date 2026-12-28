@@ -367,6 +367,7 @@ struct SettingsSwitchStyle: ToggleStyle {
 
 		@Environment(\.settingsColors) private var colors
 		@Environment(\.accessibilityReduceMotion) private var reduceMotion
+		@Environment(\.isEnabled) private var isEnabled
 
 		var body: some View {
 			Button { configuration.isOn.toggle() } label: {
@@ -380,6 +381,7 @@ struct SettingsSwitchStyle: ToggleStyle {
 					.animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isOn)
 			}
 			.buttonStyle(LiftStyle())
+			.opacity(isEnabled ? 1 : 0.35)
 			.contentShape(.focusEffect, .capsule)
 			.accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
 		}
@@ -581,6 +583,13 @@ struct Banner<Action: View>: View {
 		.padding(.top, 14)
 		.padding(.leading, 24)
 		.padding(.trailing, 20)
+	}
+}
+
+/// In place of the Accessibility banner, because a permission given to a temporary place would be lost.
+struct MoveBanner: View {
+	var body: some View {
+		Banner(title: "Move MacTweaks to Applications", message: "macOS opened this copy from a temporary place. Quit MacTweaks, move it to your Applications folder in Finder and open it again.") {}
 	}
 }
 

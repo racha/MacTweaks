@@ -176,6 +176,33 @@ final class StoreTests: XCTestCase {
 		XCTAssertEqual(decoded, original)
 	}
 
+	func testLayoutFileKeepsOnlySoManyShapesSamplesAndPoints() throws {
+		let stroke = (0..<1500).map { CGPoint(x: Double($0), y: 0) }
+		let shapes = (0..<52).map { Shape(name: "\($0)", samples: Array(repeating: $0 == 0 ? stroke : [], count: 12)) }
+		let decoded = try LayoutFile.decode(LayoutFile.encode(Layout(name: "Big", shapes: shapes)))
+		XCTAssertEqual(decoded.shapes.count, 50)
+		XCTAssertEqual(decoded.shapes[0].samples.count, 10)
+		XCTAssertEqual(decoded.shapes[0].samples[0].count, 1000)
+		XCTAssertEqual(decoded.shapes[0].samples[0].first, stroke.first)
+		XCTAssertEqual(decoded.shapes[0].samples[0].last, stroke.last)
+	}
+
+	func testFarReachingActionsOfALayoutAreNamed() {
+		XCTAssertEqual(LayoutFile.farReaching(in: .everything), [])
+
+		let layout = Layout(
+			buttons: [PadButton(title: "Play", action: .openFile(path: "/tmp/run.command")), PadButton(title: "Copy", action: .copy), PadButton(title: "Mail", action: .openApp(bundleID: "com.apple.mail"))],
+			left: .custom(up: .typeText("rm -rf\n~"), down: .volumeDown), right: .volume, bottom: .custom(up: .openLink(url: "ssh://example.com"), down: .runShortcut(name: "Send")),
+			shapes: [Shape(name: "Circle", action: .openFolder(path: "~/Documents")), Shape(name: "Line", action: .shortcut(KeyCombo(keyCode: 0)))]
+		)
+		XCTAssertEqual(LayoutFile.farReaching(in: layout), [
+			"Button Play: opens the file /tmp/run.command", "Left edge: types “rm -rf ~”", "Bottom edge: opens ssh://example.com",
+			"Bottom edge: runs the Shortcut “Send”", "Shape Circle: opens the folder ~/Documents",
+		])
+		let long = LayoutFile.farReaching(in: Layout(buttons: [PadButton(title: "A", action: .typeText(String(repeating: "x", count: 500)))]))
+		XCTAssertEqual(long.first?.count, "Button A: types “”".count + 81)
+	}
+
 	func testLayoutFileErrors() {
 		let cases: [(String, LayoutFileError)] = [
 			("nope", .notJSON), ("", .notJSON), ("[1]", .wrongFormat), (#"{"format":"other","version":1}"#, .wrongFormat),
